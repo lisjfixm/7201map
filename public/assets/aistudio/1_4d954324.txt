@@ -1,0 +1,574 @@
+下面是整包一次交付：說明、規範、尺寸、配色、拓撲連接表保留中文；所有可直接出圖的提示詞（風格鎖、12 張材質卡、Z00–Z21 全區、負面提示詞）一律英文，放在同一個包裹裡，可整段貼給 agent。
+ 
+ 
+ 
+《第7201面》場景提示詞庫（English Prompt Bundle · v2.0）
+ 
+Agent 執行規範（中文）
+ 
+角色：場景製圖執行者。把實驗室拆成區域逐區生成，交付 Z00 平面圖＋Z01–Z21 共 22 區，另補 12 張材質卡。全程遵守風格鎖、拓撲與一致性錨點。
+ 
+A. 執行順序
+ 
+1. 先出 Z00 平面圖，確認六層動線與接口方向。
+2. 出 4 張風格候選，選定一張母圖；後續每區都以母圖＋Z00 為參考圖，避免跨區風格漂移。
+3. 依主動線 Z01→Z21 逐區生成；每區先主景、再連接點、再牆面特寫。
+4. 一次只處理一個區域；三張全部通過自我檢查後才進下一區，不跨區並行。
+ 
+B. 每區固定循環：讀取本區＋連接表＋材質卡＋上一區接口 → 組提示詞（風格鎖＋本區提示詞＋必要材質卡）→ 生成主景 → 連接點與牆面特寫 → 對照檢查清單逐項打勾，不合格重出該張 → 記錄完成狀態、參考圖／seed、補充細節、待修項目，再前進。
+ 
+C. 自我檢查清單（每區必過，不合格不得進下一區）
+ 
+- 接口對得上：門型、門寬 0.95×2.1 m、門後可見物與連接表一致；光向與下一區輪廓吻合。
+- 四面牆都有明確材質與圖案，不用一句「混凝土牆」帶過。
+- 道具分類齊全、位置不矛盾；可辨識小物 100–160 件。
+- 燈光來源位置、色溫、補光方向寫明；霧濃度 0.045–0.065。
+- 無可讀文字、無人物、無血腥噴濺與器官細節。
+- 配色符合該層配色表；風格鎖未被破壞。
+- 透視一致：眼高 1.7 m、16:9、66–76 度；陰影方向與接觸陰影合理。
+- 與前一區痕跡、色調、材質口徑一致。
+ 
+D. 授權自行加強：可自由補散落紙張、杯具、工具、舊衣物、灰塵、水痕、鞋印、拖痕、鏽斑、膠帶殘膠、蜘蛛網、瓶蓋碎片；牆皮起殼、漆面龜裂、磚面磕碰、燈管發黑、線纜垂弧、地面磨亮區、窗面霧氣手印；與 GDD 吻合的文件殘片、器材剪影、標本罐。新道具須符合該層配色用途，不引入現代、可愛、華麗、未來感物件，不加可讀文字與招牌。
+ 
+E. 禁止：改拓撲與接口；合併兩區、刪除接口、自創出口方向；怪物特寫、人物、可讀文字、品牌標誌；打破低飽和暗調；換卡通／寫實／PBR／體素風格；不合格圖帶入下一區；省略檢查步驟。
+ 
+F. 交付與總複核：每區標註編號名稱，保存採用圖、參考圖／seed、重出次數；全部完成後對照跨區接口、光色、痕跡三錨點總複核；產出區域清單（編號、樓層、狀態、補充細節、待修項目）。
+ 
+0. 使用方式
+ 
+1. 每張圖＝「1.1 全局風格鎖」整段＋該區提示詞整段，直接接在一起送出。
+2. 每區建議三張：主景、連接點、牆面特寫；區內延伸鏡頭已給構圖。
+3. 出圖順序與循環依照 A、B 節；自我檢查對照 C 清單。
+4. 所有提示詞內建「不可讀文字」「不出現人物」；文件中人名、文件名只供定位，不要求畫面顯示。
+ 
+1. 全局設定
+ 
+1.1 全局風格鎖（每次必貼 · EN）
+ 
+plaintext
+  
+Style lock: refined low-poly survival-horror environment, PS2/GameCube-era fidelity but with fuller geometry, not photoreal, not AAA, not toon; built from Box/Capsule/Cylinder primitives, each with bevels, panel seams, joints and mounting detail; 100-160 readable props per zone, furniture and objects overlapping, stacked, leaning and scattered rather than lined up; walls in at least four layers - structure, coating, wear decals, signage stickers; mostly matte materials, only small hard highlights on metal, glass and wet surfaces; globally desaturated, base grey-brown and concrete grey, accent light dim red and murky green, one permitted exception light per zone (desk lamp, CRT, cold blue LED, single cone); film grain, vignette, faint colour cast and slight fringing; first-person eye height 1.7 m, 16:9, 66-76 degree lens; consistent shadow direction, clear contact shadows; no photoreal PBR, no smooth skin, no toon shading, no voxel look, no legible text, no character close-ups, no gore splatter or organ detail.
+ 
+ 
+1.2 尺寸基準
+ 
+項目 基準 備註 
+房門 0.95 寬 × 2.1 高 門框木襯或金屬包邊，門底縫 1.5–2 cm 
+走廊寬 2.2–3.0 m 宿舍 2.2、工業 2.6–3.0 
+層高 宿舍 2.7／辦公 2.9／工業 3.0–3.6／大廳 4.0–6.0 天花可吊裝管線再壓低淨高 
+床 1.9 × 0.9 m 單人床，鐵架或木架 
+桌／椅 桌高 0.75、椅座 0.45 辦椅輪或椅腳 
+檔案櫃 0.6 × 1.2 × 2.0 m 十五層抽屜 
+貨架 2.0 寬 × 0.6 深 × 2.0 高 四層 
+人物參考 高 1.8 m 門框高過人頭，櫃頂高過手伸 
+ 
+1.3 六層配色與氛圍
+ 
+層 主色 點光 氛圍 
+B0 門廳走廊 石灰、玻璃濁白、深綠水磨石 冷白應急燈、唯一吊燈暖白 封閉、此路不通 
+B1 住宿 墨綠牆裙、米白磁磚、木黃 檯燈暖黃、門縫冷白 日常崩解、安靜 
+B2 檔案室 琥珀、橄欖綠、水泥灰 冷白燈管、墨綠門縫光 監聽、壓抑、紙張味 
+B3 監控長廊 冷灰藍、深灰環氧 藍白光錐、CRT 藍白 被凝視、警惕 
+B4 試劑倉 白磁磚、灰綠、琥珀瓶 冷白防爆燈、冷藏櫃綠光 化學氣味、霧 
+B5 核心艙 暗紅褐、骨白、黑 暗紅地光、墨綠閘門光 吞噬、終局 
+Z21 鏡廊 黑大理石、暗金、灰白剪影 逐盞熄滅的頂燈 無限、自省 
+ 
+1.4 光照與霧參數
+ 
+- 環境光 0x1a1a22，強度 0.35，偏冷黑。
+- 主光點光源 0xff3b30（暗紅），強度 0.9，距離 18，跟隨玩家。
+- 輔光點光源 0x3a6b5f（墨綠），強度 0.5，距離 12，固定在出口或謎題區。
+- 霧濃度 0.045–0.065，近 3 遠 26；二週目起增濃。
+- 陰影僅關鍵道具投射（256px），怪物不投影。
+ 
+2. 地圖拓撲
+ 
+2.1 全層示意
+ 
+plaintext
+  
+B0   [Z04 門廳] ──── [Z05 迎賓走廊] ──╳ 焊死出口
+        │
+        └ [Z03 上行樓梯井]（B1 ↔ B0）
+B1   [Z01 起始房] ─綠門─ [Z02 宿舍走廊] ─中段缺口─ [Z06 維修井]
+                                  │
+                                  └ 爬梯下
+B2   [Z07 檔案室主廳]（含 Z08 櫃間） ── [Z09 監聽室]
+        │ 東側六位合金門
+        └ [Z10 貨梯與井道] ──下──
+B3   [Z11 監控長廊]（含 Z12 暗凹室） ── [Z13 監控中心]
+        │ 長廊末端
+        └ [Z14 氣密過渡艙]
+B4   [Z15 試劑倉主倉] ── [Z16 配藥間] ／ [Z17 冷藏庫]
+        │ 升降台
+B5   [Z18 核心艙] ── [Z19 追逐長廊] ── [Z20 終局房] ──（輪迴重置 → Z01）
+五週目 [Z21 鏡之迴廊] ── [Z20 終局房·改]
+ 
+ 
+2.2 連接總表
+ 
+由 到 接口 門型與細節 門後可見／光向 
+Z01 Z02 北牆橄欖綠鋼門 木襯框磨損、黃銅把手、門底縫 2 cm 走廊水磨石、黃引導線、盡頭冷白燈 
+Z02 東端 Z03 敞開梯口 無門、黃防滑條起點 梯級向上、應急燈微紅 
+Z03 上端 Z04 平台門 門縫漏光 門廳冷白應急燈、玻璃磚灰光 
+Z04 Z05 東側廊口 無門、燈箱排隊起點 長廊深處唯一暖白吊燈 
+Z05 盡頭 外部 焊死門 焊疤、警示膠帶、門把拆除 門後漆黑，不可通 
+Z02 中段左牆 Z06 牆中缺口 0.7 m 牆皮剝落、鋼筋外露、噴黑模板字 維修井工作燈黃光、爬梯 
+Z06 下端 Z07 垂直爬梯＋窄維修門 鋼格柵地、閥門、保溫管 檔案室冷白燈管、墨綠門縫 
+Z07 北側 Z09 半開木門 門面吸音棉、把手鏽 儀表綠光、磁帶盤面 
+Z07 東側 Z10 六位密碼合金門 轉盤＋鍵盤、燈三亮三暗、黃黑警示條 貨梯籠、暖黃燈泡 
+Z10 Z11 鐵籠貨梯 拉閘門、鋼絲網、面板 B2 亮紅 長廊藍白光錐 
+Z11 中段側門 Z13 隔音門 門面吸音棉、把手鏽 CRT 藍白冷光 
+Z11 末端 Z14 雙層氣密門 圓舷窗、壓力表、密封圈 艙內白霧、冷白防爆燈 
+Z14 內門 Z15 氣密門同款 內側噴嘴環 貨架、白霧貼地 
+Z15 側門 Z16／Z17 不鏽鋼框推拉門 磁磚牆嵌入、軌道磨亮 配藥間綠白光／冷藏庫冷藍 
+Z17 Z18 液壓升降台 鋼板平台、鏈條、紅警戒框 核心艙暗紅地光 
+Z18 東側 Z19 液壓閘門 讀條燈帶、黃黑警示框 長廊紅光、應急燈序列 
+Z19 末端 Z20 拱形門洞 無門、石拱邊 房內單束白頂光 
+Z20 Z01 無物理接口 輪迴重置，黑幕切換 — 
+Z21 Z20 改版 雙開門 一扇向上箭頭、一扇停止橫線 終局房白裙與頂光 
+ 
+2.3 主動線
+ 
+Z01 甦醒 → Z02 走廊找出口 → Z03 上行 → Z04 出口封死 → Z05 燈廊確認無路 → 折返 Z02 缺口 → Z06 下降 → Z07 解密碼 → Z09 取文件 → Z10 貨梯 → Z11 潛行 → Z13 監控中心 → Z14 氣密艙 → Z15 躲霧 → Z16 取配方 → Z17 升降台 → Z18 卡僵直開閘 → Z19 追逐 → Z20 終局房 → 重置。
+ 
+3. 材質卡 M01–M12（EN Prompt）
+ 
+每張卡含中文整體／磨損／近看說明，提示詞為英文，出圖時接在區域提示詞後面。
+ 
+M01 粗糙混凝土牆
+ 
+整體 60×120 cm 模板接縫淺凹、拉桿孔圓疤；磨損見下緣鏽黃豎痕、鈣華、鞋印、水漬、起殼；近看砂粒粗粝、積塵、孔疤泛白。
+ 
+plaintext
+  
+Material card "rough concrete wall": 1:1 seamless tiling reference, matte grey cement, shallow 60x120 cm formwork panel joints, round tie-rod holes scattered across the slab; lower edge water-stained rust streaks and white calcite, patches of peeled render exposing coarse aggregate; a faded black stencil number in one corner, illegible; coarse sand grain, dust packed in joints, whitened hole rims; raking side light reveals the relief; low saturation, no glossy highlights, no legible text.
+ 
+ 
+M02 米白舊磁磚牆
+ 
+15 cm 方磚勾縫不均；空鼓崩角、泛黃水垢、墨綠腰線龜裂起翹；磚面磕碰、霉點、邊緣磨圓。
+ 
+plaintext
+  
+Material card "old off-white tile": 1:1 seamless tiling, 15 cm square tiles with uneven blackened joints, hollow cracked corners and yellowed water scale; a waist-level dark green paint band, cracked and curling at its edges; old wiping scuffs and toe-stain marks; tiny chips, mould spots inside the joints, rounded tile edges; matte, joint shadows under raking light; no legible text.
+ 
+ 
+M03 鋼板與防爆門
+ 
+厚鋼板鉚釘行列螺栓邊框；漆面剝落鏽斑、黃黑警示條磨穿殘膠、模糊模板號；把手鉸鏈磨亮，刮痕順使用方向。
+ 
+plaintext
+  
+Material card "steel blast door": front-on 1:1 reference, thick steel plate with rivet rows and bolted frame; peeled paint revealing grey undercoat, patches of rust; a mid-height yellow-black diagonal warning stripe worn through with residual adhesive along its edge; blurred stencil number on the face; polished handle and hinges; wear scratches running along the usage direction, dust in recesses, black depth in the door gap; narrow hard highlights only; no legible text.
+ 
+ 
+M04 濁白玻璃磚與觀察窗
+ 
+方形磚陣列乳白混濁灰浆縫；蒸氣水膜掌印擦拭弧痕；背光極暗、磚心冷灰光；磚內氣泡雜質邊角細裂。
+ 
+plaintext
+  
+Material card "milky glass block wall": 1:1 reference, square glass block array, murky milky inside, grey mortar joints; a condensation water film, handprints and wiping arcs on the surface; backlight very dim, a cold grey glow held in block centres; trapped bubbles and impurities, fine cracks at the corners; overall dull sheen, low contrast; no legible text.
+ 
+ 
+M05 泛黃檔案紙
+ 
+打字排版頁角捲曲；釘孔膠帶殘膠紅章不可辨；指印咖啡環；堆疊邊緣厚度；纖維起毛、折痕發白、墨跡暈開。
+ 
+plaintext
+  
+Material card "yellowed archive paper": top-down 1:1 reference, typesetting illegible, curled page corners, pin holes and tape residue, a red circular stamp with illegible characters; fingerprints and a coffee ring; stack edge thickness visible; fibrous paper surface, whitened creases, bleeding ink; matte pale yellow.
+ 
+ 
+M06 舊鏡面與拉絲不鏽鋼
+ 
+水銀層沿邊老化發黑；細刮痕指紋霧斑油痕、反射扭曲；鏡面銀粉脫落成斑、鋼面同向磨痕。
+ 
+plaintext
+  
+Material card "old mirror and brushed stainless": 1:1 reference, mirror mercury layer blackening along the edges, fine scratches and fingerprint haze, warped reflection; brushed stainless steel with rust spots and oil marks; mirror silver peeling into patches, parallel wear marks on the steel; narrow hard highlights, large areas kept dark; no legible text.
+ 
+ 
+M07 生物質塗層
+ 
+肉色膜覆混凝土，血管狀細紋分叉如根、局部隆起；膜緣撕裂，色偏暗紅褐非鮮血；高光只在隆起處。
+ 
+plaintext
+  
+Material card "biological wall coating": 1:1 reference, flesh-toned membrane covering concrete, vein-like fine lines branching like roots, patches raised, wet highlights only on the raised parts; torn membrane edges with dark concrete visible beneath; colour leaning dark red-brown, not fresh blood; restrained rendering, no organ detail; no legible text.
+ 
+ 
+M08 裸露燈具與電纜
+ 
+T8 支架、鎮流器鐵盒、電纜束、膠布接頭、金屬軟管；燈罩積灰、燈管一端發黑；輕微鏽蝕油污、線纜垂弧。
+ 
+plaintext
+  
+Material card "exposed lamps and cables": 1:1 reference, T8 tube brackets, ballast steel boxes, coiled cable bundles, taped joints, hanging metal conduit; dusty shades, blackened tube ends; light rust and oil, natural hanging cable arcs; wrinkled joint tape, chipped box paint, cracked cable jacket; dull metal, no legible labels.
+ 
+ 
+M09 標識系統
+ 
+樓層字母與向上箭頭模板噴漆漏漆；紅藍黃水平色帶；圖形禁止符號；留白小方牌；噴霧顆粒、膠帶下舊漆色差。
+ 
+plaintext
+  
+Material card "floor and warning signage": 1:1 reference, stencilled level letters and up-arrow with blurred bleed edges, illegible; red, blue and yellow horizontal bands; a graphic prohibition symbol (circle and diagonal slash, no words); blank small plaques; spray-paint grain edges, old paint colour difference under removed tape; worn paint locally cut off by peeled render.
+ 
+ 
+M10 污漬貼花組
+ 
+拖行暗痕、鞋底印、膠帶殘膠、褪色粉筆人形、掌印擦拭弧線；低對比褐灰、邊緣羽化；痕內灰塵磨損疊層。
+ 
+plaintext
+  
+Material card "stain decals": transparent-background decal reference, dark drag marks, shoe prints, tape residue, faded chalk body outline, handprints and wiping arcs; all low contrast in brown-grey, feathered edges; dust and wear layers inside the marks; no blood splatter.
+ 
+ 
+M11 天花與管線
+ 
+保溫棉包覆管、紅閥門、吊架、格柵燈盤、電纜纏管；棉布發黃鐵絲網外露、結露滴水；纖維起團、手輪磨亮、螺栓生鏽。
+ 
+plaintext
+  
+Material card "ceiling conduits": low-angle 1:1 reference, insulation-wrapped pipes (yellowed cotton, exposed wire mesh), red valves, hangers and grille light panels, dripping condensation; cable coiled along the pipes; clumped insulation fibre, polished valve wheel, rusted hanger bolts; overall dark, one-sided light turning the pipes into silhouette.
+ 
+ 
+M12 地面三式
+ 
+水磨石（骨材斑點、黃導盲線）、環氧地坪（薄反光、黃叉線、細龜裂）、鋼格柵（下黑、邊鏽、焊點粗糙）；拖痕磨亮區水窪牆腳擦黑。
+ 
+plaintext
+  
+Material card "three floor types": 1:1 three-panel layout side by side - worn terrazzo (grey aggregate speckles, yellow tactile line, drag marks), dark grey epoxy (soft sheen, yellow cross-hatching, fine cracks), steel grating (black below, rusted edges, rough welds); all matte and dark with use marks; a grime ring along the base, shallow puddles in places.
+ 
+ 
+4. 區域提示詞 Z00–Z21（EN Prompt）
+ 
+Z00 建圖平面圖（六層垂直剖面示意）
+ 
+定位：先出這張當後續 21 區參考圖，確保相鄰關係與出入口方向一致。連接：六層 B0–B5，虛線標維修井、貨梯、升降台三條垂直接口。空間：正交俯視（或 45 度等角），只畫房間輪廓、走廊中線、門缺口，不畫道具細節。燈光：無寫實燈光，色塊明度分深淺，B5 與 Z21 最深。
+ 
+plaintext
+  
+Level blueprint: orthographic top-down plan of a six-level underground laboratory stacked top to bottom - B0 lobby and welcome corridor, B1 starting room and dorm corridor with maintenance gap, B2 archive and listening room with freight lift, B3 surveillance corridor and monitor centre with airlock, B4 reagent store, prep room, cold store and lift platform, B5 core chamber, chase corridor and final room; dark grey background, thin white wall outlines and corridor centrelines, rooms filled with desaturated colour blocks (amber for ear, blue-white for eye, grey-green for nose, dark red for mouth, pale grey elsewhere), abstract glyph symbols only; doors as short wall gaps, stairs as diagonal step symbols, maintenance shaft, lift and platform linked by red dashed lines; clean lines, generous whitespace, 16:9, straight top-down, no perspective; no legible text, no characters.
+ 
+ 
+Z01 起始房 ROOM（B1 · 107 號住宿房）
+ 
+連接：出口北牆偏東橄欖綠鋼門 → Z02；門縫可見水磨石、黃引導線、盡頭冷白燈。空間 3.8×4.5×2.7 m，門北牆東段、床貼西牆、窗南牆。四面牆：北牆下半米白 15 cm 磁磚勾縫發黑、上半混凝土，綠門木襯框磨損黃銅把手門底縫 2 cm；南牆封死鋁框窗百葉半垂霧氣潮痕；東牆掛鉤外套識別證指甲刮痕；西牆三道身高刻線、牆頂細裂痕。天花保溫管、空 T8 燈座、水漬。地面水磨石、拖鞋、磨亮床腳、灰團、散落紙與水杯。燈光：檯燈 2700K 主光，門縫 4000K 補光，塵粒浮動，無霧。
+ 
+plaintext
+  
+B1 dorm room 107, the starting room: refined low-poly horror, clear facets, beveled corners, grime as decals; a cramped 3.8 x 4.5 m room, 2.7 m ceiling, first-person eye height 1.7 m standing by the sealed window toward the door; against the west wall a steel-framed single bed, grey-white mattress, a folded sheet corner hanging, flattened pillow, an old leather suitcase strapped under the bed; a damaged half-open drawer of the nightstand beside it, a tungsten desk lamp with yellowed shade and dangling cord on top, a blank white plaque above the bed; north wall lower 1.1 m in 15 cm off-white tiles with blackened joints and water scale at the corner, rough concrete above, an olive-green painted steel door on the east section, worn wood trim, aged brass handle, a 2 cm slit of cold corridor light under the door, a small peeled patch of plaster beside it; south wall a sealed aluminium window with half-lowered blinds, fogged glass, pure black outside, damp marks rising beneath it; east wall concrete, a hook with an old coat and faded ID badge, nail scratches, a torn blank paper near the bedhead; three pencil height marks above the bedhead, the top one erased and smudged, a thin crack running from the window corner to the door; concrete ceiling with one insulation pipe running north-south, an empty T8 socket with dangling wire, a faint water stain; worn terrazzo floor with aggregate speckles, slippers by the bed, scuffed bed legs, a dust ball by the door, two loose pages and a glass of water on the east side; lit only by the warm 2700K lamp spreading over the bed and west wall, a 4000K slit of cold light stretching a strip along the floor, corners falling dark, dust floating; level camera slightly left, 16:9, 68 degrees, green door on the right third, bed and marks on the left; no legible text, no characters, uncluttered.
+ 
+ 
+Z02 B1 住宿區走廊
+ 
+連接：西端 Z01；東端敞開梯口上 Z03；中段左牆 0.7 m 缺口 → Z06；兩側 12 扇門，一扇半開全黑。空間 18×2.3×2.7 m，一點透視。牆面三段：墨綠牆裙、黃安全條、混凝土；鞋印拖把水痕、留白門牌；缺口牆皮剝落鋼筋外露噴黑字碎屑。天花裸露管線六 T8，第三盞閃爍其餘熄，積灰吊扇。地面水磨石黃引導線、水桶拖把車摺疊椅洗衣推車佈告板滅火器垃圾桶。燈光：盡頭冷白 4000K＋閃爍，硬陰影，遠端黑霧 0.05。異象：燈滅瞬間白色少女剪影 0.5 s。
+ 
+plaintext
+  
+B1 dormitory corridor: refined low-poly horror, one-point perspective down the hall; 18 m long, 2.3 m wide, 2.7 m ceiling; six identical steel doors per side with blank white acrylic name plates, the third ajar onto total darkness; walls in three bands - dark green wainscot below 1.1 m, a worn yellow safety stripe at waist, rough concrete above; shoe scuffs and mop streaks on the wainscot, peeled plaster by doors; halfway down the left wall a 0.7 m gap where plaster has sheared off, rebar exposed, blackness inside, blurred black stencil at the edge, plaster rubble on the floor; exposed conduits and six T8 tubes overhead, only the third flickering, the rest dead, a dusty ceiling fan, cable coiled along pipes; worn terrazzo with yellow guide line, grime along the base, a toppled bucket, mop and cart, folding chair, laundry trolley, cork noticeboard with pins and faded sheets, wall extinguisher, bin, old slippers; lit by the single cool 4000K tube at the far end plus intermittent flicker, hard shadows on both walls, distance swallowed by black fog, thin long floor reflection; eye height 1.7 m on axis, 16:9, 68 degrees, door frames giving rhythmic framing; no legible text, no characters, lived-in grime.
+ 
+ 
+Z03 B1 通往 B0 折返樓梯井
+ 
+連接：下端 Z02 東端；上端平台門 Z04。空間梯寬 1.6 m，兩段各 12 級，平台 2.4×2.4 m，淨高 3.0 m。梯段混凝土模板接縫、黃防滑條磨穿露黑、鞋底擦痕漸淡；平台噴字母箭頭、配電箱半開、紅應急燈；扶手鏽斑鬆脫；井道壁吊架螺栓貫通導管向下黑霧。天花斜板空吊燈座。地面踏步磨圓、平台水磨石油跡。燈光：頂端門縫冷白光照上段與塵埃，下段應急燈微紅，井底全黑。
+ 
+plaintext
+  
+Stairwell B1 to B0: refined low-poly horror; cast-concrete switchback, 1.6 m wide, two flights of 12 steps, 2.4 m square landing, 3 m headroom; rough concrete walls with formwork seams, yellow anti-slip nosing on each step partly worn through to black, black shoe scuffs fading upward along the base; landing wall with large stencilled level letter and up-arrow, blurred paint run, a half-open distribution box with breakers, red emergency lamp; stainless handrail on one side with rust and loose joints, a drainage groove below it; shaft inner walls showing hanger bolts and one through conduit, sinking into black fog below; an empty ceiling socket at the landing, conduits climbing the wall; concrete steps worn round at edges, an oil trace on the terrazzo landing; a slit of cold white light from the top landing door lighting the upper flight and dust, lower flight only faint red emergency light; camera at the lower mouth looking up 15 degrees, 16:9, 72 degree wide lens, steps compressing upward; no legible text, no characters.
+ 
+ 
+Z04 B0 地面門廳（出口已封）
+ 
+連接：西側平台門 Z03；東側廊口 Z05；北側焊死鐵閘與卡死電梯不可通。空間 12×9×4.2 m，櫃台偏南、閘機在東、石碑在北、電梯西南。北牆花崗岩碑淺凹刻痕枯花落葉舊公告欄；西牆整面濁白玻璃磚外部純黑；東牆三桿鏽蝕閘機卡舊證件，後封死鐵閘鐵鍊掛鎖焊疤；南牆櫃台背牆半褪色 A4。天花四盞冷白應急燈兩滅、風管吊扇缺片格柵。地面水磨石骨材黃導盲線拖行暗痕油污玻璃磚前潮濕反光。燈光：冷白頂光硬影，懸浮塵極淡霧，偏灰綠。
+ 
+plaintext
+  
+B0 ground lobby, exits sealed: refined low-poly horror; 12 x 9 m hall, 4.2 m ceiling; off-centre reception counter south of middle with stone top, fogged acrylic screen, telephone, blank visitor ledger, flip calendar, pen; half-faded A4 safety notice on the back wall, illegible; the whole west wall milky glass block, murky inside, pure black outside, grey mortar joints, a concrete stretch by the elevator; east side a three-arm rusted turnstile with an old ID card jammed in it, behind it a welded-shut gate with wrapped chain, padlock, weld beads, leftover warning tape, blackness beyond; north wall a black granite stele with only shallow carved hollows, a dead flower bouquet and fallen leaves before it, an old bulletin board with faded sheets; south-west stainless elevator doors stuck half open onto a dark car, button panel dead; four dust-shaded emergency lamps on the ceiling, two dead, suspended duct and fan, missing grille panel; grey terrazzo with aggregate speckles, yellow tactile line, a long dark drag mark toward the gate, a small oil patch before the counter, damp reflective floor by the glass block; floating dust and faint mist, overall grey-green; camera four metres before the turnstile, level, offset right, 16:9, 70 degrees, gate and elevator framing a dead end; no legible text, no characters.
+ 
+ 
+Z05 B0 迎賓走廊（燈廊）
+ 
+連接：西側廊口 Z04；東端焊死門不可通。空間 22×2.0×3.0 m，燈箱與展示櫃交錯。北牆舊磁磚空鼓脫落混凝土段線槽三座展示燈箱失焦剪影；南牆兩座玻璃展示櫃標本罐泛黃；水平線槽腰線膠布。天花六吊燈前五滅最末亮燈罩積灰吊線不一水管結露。地面打蠟深綠水磨石長條光斑弧形壓痕潮痕。燈光：唯一吊燈暖白，霧 0.06 越遠越黑。異象：燈滅瞬間白色少女剪影。
+ 
+plaintext
+  
+B0 welcome corridor, the lamp gallery: refined low-poly horror; a narrow 22 m hall, 2.0 m wide, 3.0 m ceiling, one-point perspective; six display light boxes alternate with two projecting glass vitrines along the walls, the first five boxes dead, interiors holding out-of-focus old lab photos and human silhouettes; vitrines contain specimen jars with yellowed liquid and blurred labels; walls of old off-white 15 cm tiles, blackened joints, hollow peeling patches, concrete bands and horizontal conduit between bays, taped joints at waist level; six pendant lamps overhead, five dead, only the last burning, dusty shade, uneven drop, one dripping pipe; polished dark green terrazzo reflecting the single bulb into a long streak, curved trolley marks and damp base marks; far end a welded-shut door with weld beads, leftover tape, handle removed, two empty crates before it; only the warm bulb and surrounding black, slightly heavier fog; eye height 1.7 m on axis, 16:9, 66 degrees; no legible text, no characters.
+ 
+ 
+Z06 維修井（牆中缺口後方）
+ 
+連接：Z02 中段缺口進入（進入後封死漸黑）；垂直爬梯下 B2 接 Z07 南側窄維修門。空間通道 1.1×6×2.4 m，爬梯井直下 4 m。左牆混凝土＋保溫棉蒸氣管（棉布發黃鐵絲網外露結露）紅閥門；右牆電纜膠布接頭褪色配管圖電纜盤鉤；端牆爬梯鏽濕滑井道導軌支架；缺口邊碎屑鋼筋。天花低壓板粗保溫管掛鉤工作燈。地面鋼格柵下黑鏽淺水窪螺栓遺棄手套。燈光：工作燈 3000K 只照方圓 2 m，井底一點 B2 暖光，水氣霧貼地。
+ 
+plaintext
+  
+Maintenance shaft behind the wall gap: refined low-poly horror; a tight service passage 1.1 m wide, 6 m long, 2.4 m high; steel grating floor, black below with pipes visible, rusted grating, shallow puddles; left wall alternating concrete and lagged steam pipe with yellowed insulation, exposed wire mesh, dripping condensation, one red valve; right wall concrete with coiled cable and taped joints, a faded illegible pipe diagram sticker, a cable-spool hook; end wall with an embedded vertical ladder, rusted rungs, slippery feet, concrete shaft wall with guide rails and brackets; gap-edge plaster rubble, exposed rebar, black stencil marks; low concrete ceiling with one thick insulation pipe, a work lamp hanging from a hook; the lamp 3000K amber, cobwebbed shade, lighting only a two-metre circle, a faint warm glow from B2 deep in the shaft; scattered bolts, an abandoned glove; the gap behind dimming, rebar silhouetted; damp fog lying low; camera just inside the passage looking down toward the ladder, 16:9, 78 degree wide lens; no legible text, no characters.
+ 
+ 
+Z07 B2 地下檔案室主廳（耳關卡）
+ 
+連接：南側窄維修門 Z06；東側六位合金門 → Z10；北側半開木門 → Z09；西半 Z08 櫃間。空間 16×14×4.0 m，4×3 十二座櫃陣走道 1.2 m，密碼機南走道口。北牆半開木門貼吸音棉耳機架；東牆厚重合金門轉盤鍵盤六燈三亮三暗黃黑警示條；西牆三色膠帶分區圓掛鐘停 11:47；南牆窄維修門圖形安靜牌鏽水痕。天花兩排 T8 左二滅右一閃缺片格柵走線槽消防管吊扇。地面水磨石白箭頭紙箱推車壓痕階梯凳落地扇打卡鐘滅火器文件疊。燈光：冷白 4200K 主光，合金門縫墨綠輔光，霧 0.055 沒入深處。異象：抽屜自行彈開闔上；櫃頂灰絨毛球（可選）。
+ 
+plaintext
+  
+B2 archive hall, the ear level: refined low-poly horror; 16 x 14 m, 4.0 m ceiling; twelve steel cabinets in a 4 x 3 three-row array, each 2.0 m tall with fifteen drawers, polished handles, dusty tops, blank number plates, aisles 1.2 m wide; on the east wall a heavy six-digit alloy door with circular dial and keypad, six indicator lamps lit three and dark three, yellow-black frame strip; at the south aisle mouth a keypad console with slanted steel top, six number wheels, confirm key, a torn note; a half-open north wooden door leaking instrument-green light, acoustic foam on its face, rusted handle; a narrow service door in the south wall; rough concrete walls marked with red, blue and yellow wide tapes dividing sections, edges curling, stencilled numbers worn away, an old round clock stopped at 11:47, a graphic quiet sign, rust water stain at base; two rows of cool 4200K T8 tubes, two dead left, one flickering right, missing grille panel, suspended raceway and fire pipe, one fan; terrazzo floor with faded white arrows to the alloy door, scattered cartons, trolley marks, step stool, floor fan, punch clock, extinguisher, a stack of unfiled documents; green fill from the door seam, heavy fog swallowing the deepest cabinets; camera at the south aisle mouth, level and slightly up, 16:9, 70 degrees; no legible text, no characters.
+ 
+ 
+Z08 B2 櫃間狹道與躲藏櫃
+ 
+連接：Z07 西半內部區域，北端繞回主廳走道。空間兩排櫃間 1.2×8 m，中段右側 2.2 m 鋼躲藏櫃。左背板鏽斑膠帶殘膠點檢表；右背板同款，躲藏櫃格柵門內掛外套鉤子黑；盡頭牆褪色粉筆人形潮痕；櫃頂積灰紙盒文件夾。天花低壓裸露電纜一滅燈管。地面水磨石散落檔案紙未開手電筒拖把水桶磨亮腳印。燈光：盡頭一線冷白＋地面反光，主體壓暗，霧 0.05 貼地。
+ 
+plaintext
+  
+B2 aisle between cabinets and hiding locker: refined low-poly horror; a 1.2 m wide, 8 m long aisle between two steel cabinet rows; left cabinet door ajar, a drawer pulled out, papers spilled, concrete back panel with rust and tape residue, an illegible checklist of ticks; on the right a 2.2 m steel hiding locker with grille door, old coat and hook inside, blackness within; end wall with a faded chalk body outline, damp base marks; dusty cabinet tops with a paper box and loose folders; low ceiling, exposed cable bundle, one dead tube above the aisle; terrazzo floor scattered with document sheets, a dropped unlit torch, mop and bucket, scuffed footprints; light only from a sliver of cool white at the far end and floor reflection, the rest crushed dark, low fog; camera crouched 1.1 m looking down the aisle toward the light, 16:9, 74 degrees; no legible text, no characters.
+ 
+ 
+Z09 B2 監聽室
+ 
+連接：Z07 北側半開木門；南牆大玻璃窗俯瞰檔案室。空間 6×5×2.8 m。北牆八台 reel-to-reel 磁帶機 25 cm 盤面半捲綠指示燈操作台耳機架；東牆深灰蛋格吸音棉凹陷翹起耳蝸線稿；南牆玻璃窗霧氣手印窗台舊耳機；西牆三支指向麥克風示波器頻譜儀綠線跳線盤。天花局部吸音棉吊扇走線槽。地面深色橡膠墊磨捲散落線纜椅腳壓痕。燈光：螢幕綠主光檯燈暖黃補光切兩半，霧薄。異象：盤面緩慢空轉；灰絨毛球棲機頂（可選）。
+ 
+plaintext
+  
+B2 listening room: refined low-poly horror; a 6 x 5 m room, 2.8 m ceiling; the north wall a bank of eight reel-to-reel tape machines, 25 cm reels, tape half wound, green indicator lamps, steel console and headphone rack below with six tangled pairs; east wall dark grey egg-crate foam, dented and peeling, an anatomical cochlea line drawing without text; south wall a large window onto the archive, fogged glass with handprints, old headphones and cord on the sill; west side three directional microphones, oscilloscope and spectrum analyser with green traces, patch bay dense with jumpers; concrete ceiling with partial foam, one fan, raceway along top; dark rubber matting curled at edges, loose cables, chair marks; a warm desk lamp, mug of cold tea, open illegible notebook, old aural thermometer, tape boxes; lit mainly by monitor green with warm lamp fill, splitting the room in two; camera two metres inside the door, level, tilted down 8 degrees, 16:9, 68 degrees; no legible text, no characters.
+ 
+ 
+Z10 B2 通往 B3 貨梯與井道
+ 
+連接：Z07 東側合金門；鐵籠貨梯下降接 Z11 起點。空間轎廂 2.4×2.0 m，井道貫通。電梯口前牆噴模糊樓層字母黑箭頭配電箱滅火器；轎廂壁鋼板鉚釘油痕鏽圖形載重牌；井道壁導軌配重鋼索液壓油管；拉閘門鋼絲網鏽框卡軌。天花黃防爆燈泡井道鋼梁吊鏈。地面鋼板油痕口水磨石油窪。燈光：轎廂暖黃主光，井道深處紅光，霧沿井道上升。
+ 
+plaintext
+  
+Freight lift B2 to B3: refined low-poly horror; a cage goods lift with wire-mesh rusted frame gate, car 2.4 x 2.0 m; car walls of riveted steel plate with oil stains and rust, a graphic load-rating plate; inside a yellow explosion-proof bulb, steel plate floor with oil marks, four-level button panel with B2 lit red, rest dead; shaft concrete walls, guide rails, counterweight ropes, hydraulic lines and an oil puddle, one red glow deep below; concrete apron outside with blurred level lettering and black arrow, distribution box and extinguisher; steel beams and suspension chains at shaft top; warm car light as key, red glow deep in shaft, fog rising along the shaft; camera three metres outside the landing, level, 16:9, 72 degrees, half-open grille framing the shot; no legible text, no characters.
+ 
+ 
+Z11 B3 視覺監控長廊（眼關卡）
+ 
+連接：貨梯出來即起點；末端接 Z14；中段側門 → Z13；每 6 m 暗凹室 Z12。空間 30×3.0×3.4 m，兩側每 4 m 一顆眼球共八顆。冷灰藍混凝土水平線槽白色編號貼紙模糊局部剝落；眼球充血虹膜藍灰金屬環眼瞼支架濕潤高光部分半瞇；凹室敞口全黑。天花滑軌纏繞電纜四防爆燈兩亮缺片格柵。地面深灰環氧薄反光紅警戒線凹室外磨亮腳印。燈光：眼球 45° 淡藍白光錐掃掠塵埃可見，明暗切塊，霧 0.06。異象：瞳孔同時轉向 0.5 s。
+ 
+plaintext
+  
+B3 surveillance corridor, the eye level: refined low-poly horror; a 30 m hall, 3.0 m wide, 3.4 m ceiling, one-point perspective; every four metres a giant eyeball set into both walls - 0.5 m sphere, bloodshot, blue-grey iris, metal ring eyelid and bracket, wet highlight, some lids half closed, eight in total; each casts a 45 degree pale blue-white cone sweeping the corridor, dust visible inside; cold grey-blue concrete walls with continuous horizontal conduit, small white square stickers with illegible numbers, peeled patches; ceiling cable trays and coiled wiring, four explosion-proof lamps two lit, missing grille; dark grey epoxy floor with soft sheen, a red warning line, scuffed footprints outside alcoves; every six metres a 2 x 2 m dark alcove, pitch black but for a sliver of light; the hard-edge rhythm of cones and darkness is the main composition; camera at the start on axis, 16:9, 66 degrees; no legible text, no characters.
+ 
+ 
+Z12 B3 暗區凹室
+ 
+連接：嵌 Z11 側牆，敞開進出無門。空間 2×2×2.6 m，三面牆一敞口。內側牆掀開斷路器箱（金屬蓋斷路器排電纜盤鉤膠布接頭）；側牆模糊配電迴路圖；敞口牆同長廊材質；牆腳擦黑散落螺絲保險絲。天花低壓板電纜引入孔。地面環氧地坪積塵腳印滅火器鐵工具箱舊手電筒。燈光：幾乎全黑，光錐邊緣切進 30 cm 硬邊亮帶。
+ 
+plaintext
+  
+B3 dark alcove off the corridor: refined low-poly horror; a 2 x 2 m recess, 2.6 m high, three walls and one open side, nearly pitch black; concrete walls, an opened breaker box with lid swung aside, breaker rows, cable-spool hook, taped joints; a blurred distribution diagram on the side wall, illegible lines and numbers; grime around the base, dusty footprints on the epoxy floor, extinguisher, steel tool case, scattered screws and fuses, old torch; outside the opening the edge of a blue-white light cone slices 30 cm in, a hard bright band; low ceiling with one cable entry; camera inside looking out, 16:9, 76 degrees, low light; no legible text, no characters.
+ 
+ 
+Z13 B3 監控中心
+ 
+連接：Z11 中段隔音門；同門回長廊。空間 8×6×3.0 m，西牆 4×3 十二台 CRT。西牆深灰隔音板 CRT 米黃外殼多數雪花或黑兩台顯走廊；東牆便利貼色塊排班表色條牆腳電纜；北牆隔音門吸音棉鏽把手門旁被挖空鏡頭；南牆手繪監控平面圖。天花吊扇兩燈一亮走線槽電纜束下陷吊頂。地面深色地磚反光散落錄影帶椅腳壓痕門口擦黑；咖啡杯菸灰。燈光：CRT 藍白冷光掃操作台高度，其餘壓暗，霧薄。
+ 
+plaintext
+  
+B3 monitoring centre: refined low-poly horror; an 8 x 6 m room, 3.0 m ceiling; the west wall of dark acoustic panels holds a 4 x 3 grid of twelve CRT monitors, beige casings, most static or black, two carrying corridor footage, buttons and indicator lamps below screens; a long console beneath with keyboard, tape recorder, label printer, radio, three office chairs with split vinyl; east wall covered in sticky notes as blank colour blocks, a roster of grid and colour bars, cables at the base; north acoustic door with foam face and rusted handle, a hollowed-out camera lens hanging by a monitor; south wall a hand-drawn surveillance plan, illegible; ceiling fan and two lamps one lit, raceway and cable bundle, a sunken ceiling panel; dark reflective tiles, scattered tapes and chair marks, grime at the door; coffee cups and ash, a tape stack; lit mainly by blue-white CRT glow at console height, rest dark; camera 3.5 m before the monitor wall, level, 16:9, 70 degrees; no legible text, no characters.
+ 
+ 
+Z14 B3 通往 B4 氣密過渡艙
+ 
+連接：Z11 末端外門；內門 → Z15。空間艙 3×2.4×2.8 m，雙層圓舷窗氣密門。外門厚重鋼面舷窗密封圈壓力表把手輪鉚釘；內門同款內側噴嘴環六組管線；側牆洗眼站防護衣掛架袖口垂落圖形清潔區牌；地面黃黑警示框排水格柵。天花冷白防爆燈噴嘴環管線通風管。地面防滑鋼板積水窪橡膠手套滅火器。燈光：冷白頂光，白霧貼地翻滾光束折散，壓力表指針偏低。
+ 
+plaintext
+  
+Airlock B3 to B4: refined low-poly horror; twin heavy steel airlock doors with circular portholes, rubber seals, pressure gauges and hand wheels, a 3 m chamber between them, 2.8 m high; floor with yellow-black hazard frame and drainage grating, side eyewash station and protective-suit hook, cuffs drooping, graphic clean-area sign; six ring nozzles and piping on the inner walls, white fog spilling from nozzles and rolling along the ground; one cool explosion-proof lamp overhead, beam scattering through fog; gauge needles low behind dirty glass; anti-slip steel floor with shallow puddles, a dropped rubber glove, extinguisher; composition centres the inner porthole with fog folding in from both sides; camera inside the outer door facing the porthole, 16:9, 74 degrees; no legible text, no characters.
+ 
+ 
+Z15 B4 試劑儲存倉主倉（鼻關卡）
+ 
+連接：Z14 內門；後段升降台下 B5；側牆推拉門 → Z16、Z17。空間 18×12×5.0 m，六排貨架狹道 1.0 m，三處霧區。北牆 30 cm 白磁磚勾縫灰泛黃綠色儲存色帶排風管洗眼站；南牆同款滅火器防護衣架；東牆兩道不鏽鋼推拉門軌道磨亮；西牆貨架閥門管路黃叉線。天花兩排防爆燈冷白一閃通風管立柱缺片格柵。地面淺灰環氧黃叉線禁止標記液體窪反光霧貼地 30 cm。道具玻璃瓶琥珀塑膠桶地面霧機立牌推車防護衣架通風扇碎片翻倒桶黃圍裙瓶蓋。燈光：冷白主光冷藏櫃綠輔光，霧貨架深度層次。異象：霧中半透明白色人影。
+ 
+plaintext
+  
+B4 reagent store, the nose level: refined low-poly horror; 18 x 12 m, 5.0 m ceiling; six rows of four-tier steel shelving with glass bottles and amber plastic drums, labels blurred, rusted feet, dusty tops, aisles 1.0 m wide; three odour-masking fog zones where white mist pours from floor machines, rolling knee-high, each bounded by a small graphic plaque; walls of clean white 30 cm tiles, grey joints, yellowed patches, a green chemical-storage band at waist height, exhaust ducts, eyewash station, extinguisher, suit rack; two stainless sliding doors on the east wall with polished tracks; pale grey epoxy floor with yellow cross-hatching and graphic prohibition marks, reflective liquid pools; two rows of cool explosion-proof lamps, one flickering, ventilation ducts, shelf uprights, missing grille; green glow from the cold store; scattered glass shards, a tipped drum, yellow apron, loose caps, mop and trolley; the layering of fog and shelves is the key composition; camera at the shelf end, level with 5 degree tilt, 16:9, 72 degrees; no legible text, no characters.
+ 
+ 
+Z16 B4 配藥間（祁薰的實驗室）
+ 
+連接：Z15 側牆推拉門；同門回主倉。空間 7×5×2.9 m，通風櫃靠北、操作台沿東、洗手槽西南。北牆白磁磚通風櫃玻璃門半開蒸餾裝置冷凝管；東牆不鏽鋼操作台離心機天平滴定管架瀝水架試劑瓶；西牆置物架樣本瓶試劑盒黃圍裙鉤；南牆洗手槽滴水擦過白板粉筆痕箭頭。天花混凝土板排風管一燈排氣扇。地面淺灰環氧黃膠帶溢出區拖把倒放量筒碎片。燈光：通風櫃燈＋檯燈冷白偏綠 4500K，其餘壓暗，霧極薄。
+ 
+plaintext
+  
+B4 compounding room: refined low-poly horror; a 7 x 5 m room, 2.9 m ceiling; a fume hood on the north with glass sash half open, distillation glassware and condenser inside; a stainless bench along the east with centrifuge, balance, burette stand, draining rack and a row of reagent bottles; west shelf with sample bottles and reagent boxes, a yellow apron on a hook; a sink with dripping tap in the south-west; south wall a whiteboard half wiped clean, faint chalk arrows and marks; white tiled walls; concrete ceiling with hood exhaust, one lamp, extraction fan; pale grey epoxy floor, yellow hazard tape outlining a spill zone, mop, upturned measuring cylinder, scattered glass; an open illegible notebook and pencil on the bench; lit by hood light and desk lamp in cool greenish 4500K, rest dark; camera just inside the doorway, level with slight tilt, 16:9, 70 degrees; no legible text, no characters.
+ 
+ 
+Z17 B4 冷藏庫與霧室
+ 
+連接：Z15 側門；後方液壓升降台直下 B5。空間 6×6×3.0 m，格柵門半開，升降台後段中央。不鏽鋼板霜花成片結冰柱；門框結霜門把凍；後牆試劑桶架溫度計記錄紙；牆腳積薄冰霧沿門檻流瀉。天花冷藍 LED 燈條結霜通風管吊掛鏈條。地面薄冰積水反光冷藍霜屑凍抹布。燈光：冷藍 LED 唯一主光，霜面青藍高光，霧濃貼地。
+ 
+plaintext
+  
+B4 cold store and fog room: refined low-poly horror; a 6 x 6 m cold room, 3.0 m ceiling; a steel grille door half open, frosted frame, frozen handle; stainless walls sheeted in frost patterns with small icicles; thin ice and puddles on the floor, fog pouring out along the threshold; reagent drums and sample crates on the rack, thermometer and illegible log on the wall; at the rear a hydraulic lift platform with steel deck, chains, red hazard frame; cold blue LED strip overhead, frosted duct, hanging chains; cold blue reflective floor, scattered frost, a frozen rag; the cold strip is the only light, cyan highlights on frost; camera outside the door looking in, 16:9, 72 degrees, low light; no legible text, no characters.
+ 
+ 
+Z18 B5 核心實驗艙（口關卡）
+ 
+連接：Z17 升降台；東側液壓閘門 → Z19。空間 20×18×6.0 m，中央凹地直徑 10 m，巨口直徑 6 m，三座操作台三角佈局。混凝土被 M07 生物質塗層覆蓋、膜狀爬升血管紋到天花局部隆起膜緣撕裂牆腳鈣白碎塊；東牆厚重液壓閘門讀條燈帶黃黑框液壓缸；凹地水泥環台拖痕輻射；牆角掉落擔架碎玻璃。天花手術燈斷裂吊架斷纜垂墜管線被膜包覆。地面暗色環研地坪巨口周圍濕潤反光。燈光：暗紅 0xff3b30 地光上打，閘門墨綠輔光，兩色污染膜面，霧中等。異象：操作台短暫燒焦痕；巨口呼吸起伏。
+ 
+plaintext
+  
+B5 core chamber, the mouth level: refined low-poly horror, gore only as dark stains, no visceral detail; an open bay 20 x 18 m, 6.0 m ceiling; a central shallow depression ten metres across holding a huge mouth flush with the floor, 6 m across, grey-white lip rim, inner tooth ring, wet sheen, slowly opening and closing, dark drag marks radiating outward; three wrecked consoles in a triangle, slanted steel tops, cracked screens, hanging cables; a heavy hydraulic gate on the east with progress light strip, yellow-black frame, hydraulic cylinders and lines; concrete walls overgrown with biological coating, flesh-toned membrane climbing the walls, vein-like conduits to the ceiling, patches raised, torn membrane edges, chalky pale fragments and dark stains at the base; a surgical lamp and broken hanger overhead, snapped cables dangling, ceiling pipes wrapped in membrane; dark epoxy floor, wet reflection around the mouth; a dropped stretcher, shattered culture glass, scattered tools, cloth scraps; dim red uplight from the floor with murky green fill at the gate, the two colours staining the membrane; camera at the entrance, level with 10 degree tilt, 16:9, 68 degrees, mouth and gate on a diagonal; no legible text, no characters.
+ 
+ 
+Z19 終局追逐長廊（CHASE）
+ 
+連接：Z18 閘門；末端終端機讀條完成進 Z20。空間 60×3.2×3.6 m，混凝土與鏡面不鏽鋼板每 8 m 交替。混凝土段噴巨大箭頭距離標記模糊剝落管線外露；鏡板段污漬裂痕反射扭曲；沿牆紅跑馬燈滅火器廢棄控制箱；牆腳碎片堆爆裂蒸氣管。天花應急燈序列前段亮中段半滅遠段黑裸露管線吊架。地面深色環研地坪翻倒推車墜落管線碎片堆噴霧金屬櫃。燈光：紅光主調，蒸氣霧遠處剪影，鏡板反射紅光長條。異象：障礙隨機重生；牆上陰影暗示畸變體。
+ 
+plaintext
+  
+Final chase corridor: refined low-poly horror; a straight 60 m hall, 3.2 m wide, 3.6 m ceiling; concrete alternates with mirrored stainless panels every eight metres, streaked, cracked, warped reflection, concrete sections with huge stencilled arrows and faded distance marks, peeled render, exposed conduit; red chase light strips run the length, extinguishers and discarded control boxes on walls; ceiling emergency lamp sequence - bright near, half dead middle, black far - exposed pipes and hangers; dark epoxy floor with random obstacles: toppled trolley, fallen conduit, rubble pile, burst steam pipe venting white mist, tipped metal cabinet; a terminal at the far end with slanted top, progress light ring, trailing cables; steam and fog turn distance into silhouette, mirrors reflecting red light in long streaks; camera low at 1.2 m on axis, 16:9, 76 degree wide lens for speed; no legible text, no characters.
+ 
+ 
+Z20 終局房（林雙所在八角房）
+ 
+連接：Z19 末端拱形門洞；無物理出口，重置黑幕回 Z01。空間八角 10×10×4.5 m，中央石台，四周刻字牆。白漆大片剝落露灰底，密佈深淺刻字只有凹槽不可讀，一小段末端滲暗紅；門洞石拱邊無門；牆腳舊衣物玻璃罐散落紙頁；暗角彩蛋位（可選）。天花混凝土板中央吊環燈座單點頂光落下。地面淺灰水磨石中央跪痕石台周圍磨亮區。道具石台薄墊折疊白裙褶皺暗示交疊雙手；小几便箋將熄燭水杯。燈光：白色圓錐頂光直徑 2 m 只照石台，四周全黑漸暗，霧極薄。異象：刻字末字緩慢滲血；不露人臉。
+ 
+plaintext
+  
+Final room, octagonal: refined low-poly horror, no face visible, no explicit gore; an octagonal chamber 10 x 10 m, 4.5 m ceiling; at the centre a white stone slab with a thin mat and a neatly folded white dress, its folds implying crossed hands; beside it a small table with an open note, a dying candle, a glass of water; white paint peeling in sheets to grey plaster, walls dense with carvings of varying depth - grooves only, illegible - one short run bleeding dark red at its end; old clothes and a glass jar at the wall base, loose pages; stone arch doorway without door, a worn kneeling ring before it; concrete ceiling with central hanging ring and lamp socket; pale terrazzo, a polished area around the slab; a single overhead white cone two metres across picking out the slab only, everything else black and fading outward; camera in the doorway, level, 16:9, 62 degree narrower lens, slab and light cone centred, carved wall behind; no legible text, no face.
+ 
+ 
+Z21 鏡之迴廊（五週目）
+ 
+連接：投放處起點；盡頭雙開門（繼承／捨棄）接 Z20 改版。空間 3.0×3.2 m，鏡面反射無限延伸，黑大理石白紋地面。兩側整面全身鏡黑金屬框污斑水銀老化邊，鏡中多重灰白剪影無五官姿態各異不同距離；盡頭四座抽象石雕（耳眼鼻口幾何體）各 2.5 m 高風化石面；門面一扇向上箭頭一扇停止橫線；牆腳遺落耳塞（可選）。天花單排頂燈遞減熄滅黑灰頂板反射重複。地面黑大理石白紋反光如水面。燈光：頂燈由近而遠一盞盞熄，鏡面拉成無限重複，霧極薄。異象：倒影延遲 0.3 s 跟隨（可選）。
+ 
+plaintext
+  
+Corridor of mirrors, fifth loop: refined low-poly horror; a hall 3.0 m wide, 3.2 m high, visually infinite through mirror reflection; full-height mirrors in black metal frames both sides, mottled with water-silver decay, each reflecting multiple pale grey faceless silhouettes, differently posed, at different distances; black marble floor with white veining, reflecting like water; at the far end four abstract stone carvings in a row - ear, eye, nose and mouth geometric masses, 2.5 m tall, weathered, beside a double door, one leaf an up-arrow, one a stop bar, no words; a single row of ceiling lamps dying out one by one toward depth; a dropped earplug at the wall base; camera at the centre on axis, 16:9, 64 degrees, mirrors producing symmetrical endless repetition; no facial features, no legible text.
+ 
+ 
+5. 負面提示詞（EN）
+ 
+plaintext
+  
+No legible text, sign lettering, poster text, face close-up, full figure, realistic skin, photoreal PBR reflection, cartoon rendering, voxel blocks, oversaturated colours, neon colour light pollution, lens flare, depth-of-field blur, hand-drawn illustration feel, flat 2D composition, gore splatter, organ detail, clutter hiding the structure.
+ 
+ 
+三個一致性錨點（中文）：① 接口對得上——門 0.95×2.1 m、走廊 2.2–3.0 m、層高 2.7–6.0 m，門型材質符合連接表；② 光色一致——暗紅 0xff3b30、墨綠 0x3a6b5f、環境冷黑，每區只一個例外光源；③ 痕跡一致——牆腳鏽水痕、門邊牆皮剝落、地面拖痕、留白標牌，大部分區域出現。
+ 
+可再加區域（中文）：B0 外部雜草台階；B2 封存卷宗小間；B4 動物實驗籠區；B1 淋浴間與鍋爐間；五週目四雕像記憶空間；各區二週目＋變體（霧增濃、燈再滅、剪影清晰、怪物恐怖形態）。
+下面是三級擴版方案（A／B／C），接在既有提示詞包後面使用。說明用中文，可直接出圖的放大／分區提示詞用英文。
+ 
+ 
+ 
+場地規模三級擴版：A / B / C（接續 v2 提示詞包）
+ 
+1. 倍率定義（先講清楚，避免模型縮錯）
+ 
+以原 v2 檔案的房間面積為 F0：
+ 
+版本 面積倍率（相對 F0） 線性邊長倍率 用途 分區方式 
+A 2× F0 ×√2（約 1.41） 標準擴版，每地點仍是一整個區 不分區，單一區 
+B 4× F0（＝2× A） ×2（＝A 的 1.41 倍） 二倍擴版，開始拆成子區 每區拆 2 個：B1、B2 
+C 16× F0（＝4× B） ×4（＝B 的 2 倍） 超級擴版，超細分區 每區拆 4–8 個，網格編號 A1…D3 
+ 
+- 面積差距：A 是原檔 2 倍，B 是 A 的 2 倍，C 是 B 的 4 倍，三級落差很大。
+- 層高不跟著乘：只隨規模略增（A +0.3 m、B +0.6 m、C +1.0 m），避免房間變成洞穴。
+- 樓層、配色、材質、接口、燈色規則完全沿用原包；放大只動面積、子區數量與道具密度，不新增出口、不改拓撲。
+ 
+2. 週目對應（3／4 週目擴大）
+ 
+週目 使用版本 說明 
+1–2 週目 A 標準擴版，熟悉動線 
+3 週目 B 同一關卡拆成 B1／B2 兩半，空間與道具量翻倍 
+4–5 週目 C 超級分區，一個關卡變成一串相連小房間 
+Z21 鏡廊 隨 A／B／C 鏡面同步翻倍 反射無限，實際尺寸按同倍率放大即可 
+ 
+3. 分區編號規則
+ 
+B 版（每區 2 子區）
+ 
+- 編號： Zxx-B1 、 Zxx-B2 。
+- 切分軸線：沿主動線方向切成「近端半區（B1）／遠端半區（B2）」；房間類則切左／右塊。
+- 兩子區之間留一道開口或門（沿用原門型與材質），不各自封死。
+ 
+C 版（網格超細分）
+ 
+- 編號：直欄 A–D（左→右）× 橫列 1–3（近→遠），例如  Z11/C-B2 、 Z07/C-D3 。
+- 每區 4（2×2）到 8（2×4 或 4×2）個子房；中央留一條主脊走廊或環狀走道串連所有子區。
+- 子區只複用原區的材質卡與道具類別，不引入新風格物件。
+ 
+4. 三級尺寸對照（代表區，公尺）
+ 
+區域 原 F0 寬×深×高 A B（2 子區） C（4–8 子區） 
+Z01 起始房 3.8×4.5×2.7 5.4×6.4×3.0 7.6×9.0×3.3 15.2×18.0×3.7 
+Z02 宿舍走廊 18×2.3×2.7 25.5×3.3×3.0 36×4.6×3.3 72×9.2×3.7 
+Z07 檔案室主廳 16×14×4.0 22.6×19.8×4.3 32×28×4.6 64×56×5.0 
+Z11 監控長廊 30×3.0×3.4 42.4×4.2×3.7 60×6.0×4.0 120×12.0×4.4 
+Z15 試劑倉 18×12×5.0 25.5×17.0×5.3 36×24×5.6 72×48×6.0 
+Z18 核心艙 20×18×6.0 28.3×25.5×6.3 40×36×6.6 80×72×7.0 
+Z19 追逐長廊 60×3.2×3.6 84.9×4.5×3.9 120×6.4×4.2 240×12.8×4.6 
+Z20 終局房 10×10×4.5 14.1×14.1×4.8 20×20×5.1 40×40×5.5 
+ 
+倍率公式（其他區自行套）
+ 
+- 房間：A 寬深 ×√2、B ×2、C ×4；層高依上表 +0.3／+0.6／+1.0。
+- 長廊：長度 A ×√2、B ×2、C ×4；寬度 A ×1.2、B ×1.4、C ×1.8。
+- 道具密度：A 100–160 件、B 200–280 件、C 400–600 件；密度不隨面積稀釋，子區各自維持生活痕。
+ 
+5. 分區示範（拿到尺寸後怎麼切）
+ 
+B 版示範：Z07 檔案室
+ 
+- Z07-B1：近端入口半區，窄維修門、密碼機、外側兩排櫃陣。
+- Z07-B2：遠端半區，監聽室門、深處櫃陣、原灰絨毛球與抽屜異象。
+- 連接：B1 與 B2 之間保留一道 1.8 m 寬開口，地面水磨石白箭頭貫穿兩區。
+ 
+C 版示範：Z07 檔案室（2×4 網格）
+ 
+ 欄 A（左） 欄 B（中左） 欄 C（中右） 欄 D（右） 
+列 1（近門） A1 外櫃陣一 B1 中央走道 C1 密碼機＋合金門 D1 側室雜物 
+列 2（深處） A2 外櫃陣二 B2 躲藏櫃狹道 C2 監聽室門 D2 檔案堆積角 
+ 
+- 主脊：B1–B2 走道貫穿前後；各子區以 0.95 m 門或 1.2 m 開口相通。
+- 原 Z08 躲藏櫃落到  Z07/C-B2 ；原 Z09 監聽室入口對應  Z07/C-C2 。
+ 
+C 版示範：Z11 監控長廊
+ 
+- 長度 120 m、寬 12 m，拆成 4 段（A1→D1）並排，每段兩側眼球與凹室重複配置；側門監控中心落在中段 C1；兩側暗凹室改為每段 2 個。
+ 
+6. 三級擴版提示詞（EN，接在風格鎖＋原區提示詞後面）
+ 
+A 版（標準擴版，×2 面積）
+ 
+plaintext
+  
+Scale preset A (standard expanded): the room or corridor occupies roughly twice the original footprint, its width and depth multiplied by about 1.41, headroom raised by 0.3 m; the space remains one self-contained zone with the same layout logic, doors and connections as the base scene; all original props, wear traces and lighting sources are kept, with the prop count around 100-160 and the same lived-in density spread over the larger floor; keep the original topology, no new exits, no new props category, no style change; eye height 1.7 m, 16:9, 66-76 degree lens; no legible text, no characters.
+ 
+ 
+B 版（二倍擴版，拆 B1／B2）
+ 
+plaintext
+  
+Scale preset B (doubled split): the zone occupies four times the original footprint, width and depth multiplied by 2, headroom raised by 0.6 m; it is divided along the main circulation axis into two connected sub-areas labelled B1 (near half) and B2 (far half), joined by one opening or door of the original type and material; each half carries its own cluster of the base props and its own wear traces, together 200-280 readable objects; the connecting spine keeps the original floor line, guide markings and light direction; walls reuse the same material cards, no new architecture, no new exits, no readable text, no characters; prop density does not thin out across the larger space.
+ 
+ 
+C 版（超級分區，網格 A1…D3）
+ 
+plaintext
+  
+Scale preset C (super-sized, grid subdivision): the zone occupies sixteen times the original footprint, width and depth multiplied by 4, headroom raised by 1.0 m; it is subdivided into a grid of small rooms, columns A-D left to right, rows 1-3 near to far, e.g. A1, B2, D3, linked by one central spine corridor or ring walkway; each sub-room reuses only the base scene's material cards and prop categories, 400-600 readable objects across the whole zone, every sub-room kept lived-in and detailed; original doors, connections and one-way flow are preserved, each sub-room connects only through the spine or an adjacent original door type; lighting keeps one exception source per original zone, fog and shadow rules unchanged; no new exits, no new style, no legible text, no characters.
+ 
+ 
+B／C 子區連接補充句（出現在連接點鏡頭時貼上）
+ 
+plaintext
+  
+Sub-area connection shot: frame the opening between two sub-areas so the near half and far half are both visible through it; floor material, baseboard line and light direction continue through the opening; the far side shows the next sub-room's depth and dimness matching the connection table; no new door type, no extra signage.
+ 
+ 
+7. 放大時的自我檢查（併入原 C 清單）
+ 
+面積倍率符合 A×2／B×4／C×16，層高只按 +0.3／+0.6／+1.0 增加。
+B 每區恰 2 子區；C 每區 4–8 子區，編號對得上網格。
+子區之間接口沿用原門型／開口，不冒出新出口方向。
+道具密度未被攤薄：A 100–160、B 200–280、C 400–600。
+配色、光色、霧、痕跡與原區一致；放大不引入新風格物件。
+連接表中的門後可見物與光向，在放大後仍能對應到正確子區。
