@@ -1,8 +1,6 @@
 {
-  "name": "第7201面 場景製圖工作台",
-  "description": "《第7201面》迴廊實驗室 Z00–Z21 分區製圖、12 張材質卡、風格鎖母圖管理、三級擴版（A/B/C）與規格檢核工作台。",
+  "name": "第7201面・迴廊實驗室 3D 場景建構室",
+  "description": "《第7201面》迴廊實驗室完整 22 區（Z00 平面圖與 Z01–Z21）精緻手工低模恐怖 3D 場景、12 張程序化材質卡（M01–M12）與跨區拓撲自檢工作台。",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

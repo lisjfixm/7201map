@@ -1,47 +1,66 @@
 @import "tailwindcss";
 
-@theme {
-  --font-display: "Manrope", "Noto Sans TC", sans-serif;
-  --font-sans: "Public Sans", "Noto Sans TC", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-}
-
 @layer base {
-  html {
-    font-family: var(--font-sans);
-    color-scheme: dark;
-  }
-
-  h1, h2, h3, h4 {
-    font-family: var(--font-display);
-    text-wrap: balance;
-  }
-
-  body {
-    letter-spacing: 0.01em;
-    background-color: #111317;
-    color: #e8ecf2;
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0b0c0e;
+    color: #e4e4e7;
+    font-family: "Plus Jakarta Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
   }
 }
 
-.tabular-nums {
+.font-mono-tabular {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Subtle PS2/GameCube survival horror vignette + film grain overlay (compositor-safe, no backdrop-filter) */
+.horror-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0) 48%,
+    rgba(10, 11, 14, 0.42) 82%,
+    rgba(6, 7, 9, 0.82) 100%
+  );
 }
 
-::-webkit-scrollbar-track {
-  background: #111317;
+.horror-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0),
+    radial-gradient(rgba(255, 59, 48, 0.02) 1px, transparent 0);
+  background-size: 4px 4px, 7px 7px;
+  background-position: 0 0, 2px 3px;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #2a303b;
-  border-radius: 4px;
+.horror-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.09) 3px
+  );
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #3a4352;
+/* Custom thin dark scrollbars for on-demand drawers */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: #121418;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #2c313a;
+  border-radius: 3px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3f4654;
 }
