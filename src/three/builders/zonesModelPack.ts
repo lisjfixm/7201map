@@ -85,8 +85,9 @@ function addLowFloorFogLayer(
 }
 
 /** Cassette tape asset wired to the Z30 recorder (Lin Qiao's seventh calibration record) */
-const TAPE_01_AUDIO_URL_CN = '/assets/audio/tape_01_copy.m4a';
-const TAPE_01_AUDIO_URL_EN = '/assets/audio/tape_01_en_project_mirror.m4a';
+const APP_BASE = import.meta.env?.BASE_URL || '/';
+const TAPE_01_AUDIO_URL_CN = `${APP_BASE}assets/audio/tape_01_copy.m4a`;
+const TAPE_01_AUDIO_URL_EN = `${APP_BASE}assets/audio/tape_01_en_project_mirror.m4a`;
 
 /**
  * Low-poly portable cassette recorder: olive steel body, front cassette window

@@ -53,7 +53,7 @@ const STING_FILE = {
   trueEnding: '19_true_ending.m4a',
 } as const;
 
-const BGM_BASE = '/assets/audio/bgm/';
+const BGM_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/bgm/`;
 
 /** Distortion cluster zone IDs (B2 ear / B3 eye / B4 nose / B5 mouth). */
 const EAR_ZONES = new Set<ZoneId>(['Z07', 'Z08', 'Z09', 'Z10']);

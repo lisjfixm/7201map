@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages serves the app under /<repo-name>/; CI passes VITE_BASE.
+    // Local dev / default build keeps root '/'.
+    base: process.env.VITE_BASE ?? '/',
     plugins: [
       react(),
       tailwindcss(),
