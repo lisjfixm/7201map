@@ -54,6 +54,67 @@ const STING_FILE = {
 } as const;
 
 const BGM_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/bgm/`;
+const TAPE_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/`;
+
+/** One-shot cassette recordings played from the Z30 recorder. */
+const TAPE_FILES = ['tape_01_copy.m4a', 'tape_01_en_project_mirror.m4a'];
+
+/** Every downloadable audio asset, used by the boot preloader. */
+function allAudioUrls(): string[] {
+  const themes = Object.values(THEME_FILE).map((f) => BGM_BASE + f);
+  const stings = Object.values(STING_FILE).map((f) => BGM_BASE + f);
+  const tapes = TAPE_FILES.map((f) => TAPE_BASE + f);
+  return [...themes, ...stings, ...tapes];
+}
+
+export interface PreloadProgress {
+  loaded: number;
+  total: number;
+}
+
+/** Count of audio assets the boot preloader knows about (for tests / UI). */
+export function getAudioAssetCount(): number {
+  return allAudioUrls().length;
+}
+
+/**
+ * Warm every audio element through the network cache. Missing / blocked files
+ * still count as settled so the loader can never hang; the caller may skip
+ * early and let the remainder finish in the background.
+ */
+export function preloadAllAudio(onProgress?: (p: PreloadProgress) => void): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const urls = allAudioUrls();
+  const total = urls.length;
+  const done = new Set<number>();
+  let loaded = 0;
+  const report = () => onProgress?.({ loaded, total });
+
+  return new Promise((resolve) => {
+    if (total === 0) {
+      resolve();
+      return;
+    }
+    let finished = 0;
+    const settle = (index: number) => {
+      if (done.has(index)) return;
+      done.add(index);
+      loaded += 1;
+      report();
+      finished += 1;
+      if (finished === total) resolve();
+    };
+    urls.forEach((url, index) => {
+      const el = new Audio();
+      el.preload = 'auto';
+      const onReady = () => settle(index);
+      el.addEventListener('canplaythrough', onReady, { once: true });
+      el.addEventListener('loadeddata', onReady, { once: true });
+      el.addEventListener('error', () => settle(index), { once: true });
+      el.src = url;
+    });
+  });
+}
 
 /** Distortion cluster zone IDs (B2 ear / B3 eye / B4 nose / B5 mouth). */
 const EAR_ZONES = new Set<ZoneId>(['Z07', 'Z08', 'Z09', 'Z10']);

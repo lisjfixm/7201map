@@ -31,6 +31,7 @@ import {
   setStateBgm,
   playSting,
   stopAllBgm,
+  preloadAllAudio,
   type BgmState,
 } from './three/bgmManager';
 import {
@@ -51,6 +52,8 @@ import {
 } from './three/qualityConfig';
 import { ControlDock } from './components/ControlDock';
 import { FirstPersonHud } from './components/FirstPersonHud';
+import { MainMenu } from './components/MainMenu';
+import { LoadingScreen } from './components/LoadingScreen';
 import { MaterialDrawer } from './components/MaterialDrawer';
 import { PromptAuditModal } from './components/PromptAuditModal';
 import { PuzzleHudDrawer } from './components/PuzzleHudDrawer';
@@ -104,6 +107,14 @@ export default function App() {
     [],
   );
   const [playMode, setPlayMode] = useState<boolean>(false);
+
+  // Opening flow: title menu → preload gate → wake cutscene → first-person play
+  type BootScreen = 'menu' | 'loading' | 'wake' | 'play' | 'studio';
+  const [screen, setScreen] = useState<BootScreen>('menu');
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const [preloadProgress, setPreloadProgress] = useState<{ loaded: number; total: number }>({ loaded: 0, total: 0 });
+  const preloadPromiseRef = useRef<Promise<void> | null>(null);
   const [flashlightOn, setFlashlightOn] = useState<boolean>(true);
   const [crouching, setCrouching] = useState<boolean>(false);
   const [sprintLocked, setSprintLocked] = useState<boolean>(false);
@@ -387,6 +398,7 @@ export default function App() {
     }
 
     setPlayMode(true);
+    setScreen('play');
     setCameraMode('walk');
     engineRef.current?.setCrouching(false);
     engineRef.current?.setVirtualSprint(false);
@@ -405,6 +417,7 @@ export default function App() {
 
   const handleExitPlayMode = useCallback(() => {
     setPlayMode(false);
+    setScreen('studio');
     setCrouching(false);
     setSprintLocked(false);
     setMinimapOpen(false);
@@ -417,6 +430,47 @@ export default function App() {
     if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
     setMonoCaption(null);
   }, []);
+
+  const enterWakeSequence = useCallback(() => {
+    if (zoneId === 'Z00') setZoneId('Z01');
+    setScreen('wake');
+    engineRef.current?.beginWakeCutscene();
+  }, [zoneId]);
+
+  const beginLoading = useCallback(() => {
+    setScreen('loading');
+    setPreloadProgress({ loaded: 0, total: 0 });
+    preloadPromiseRef.current = preloadAllAudio((progress) => setPreloadProgress(progress));
+    void preloadPromiseRef.current.then(() => {
+      // Only hand off to the wake cutscene if the player has not skipped ahead.
+      if (screenRef.current === 'loading') enterWakeSequence();
+    });
+  }, [enterWakeSequence]);
+
+  const skipLoading = useCallback(() => {
+    enterWakeSequence();
+  }, [enterWakeSequence]);
+
+  const handleWakeComplete = useCallback(() => {
+    setMaterialsOpen(false);
+    setAuditOpen(false);
+    setPuzzlesOpen(false);
+    setActiveSubArea(null);
+    setCrouching(false);
+    setSprintLocked(false);
+    setPlayMode(true);
+    setCameraMode('walk');
+    const engine = engineRef.current;
+    engine?.setCrouching(false);
+    engine?.setVirtualSprint(false);
+    engine?.setFlashlight(flashlightOn);
+    engine?.setPlayMode(true);
+    if (loopLevelRef.current >= 2) triggerMonologue('loop_wake', 'Z01');
+    else triggerMonologue('wake', 'Z01');
+    setScreen('play');
+  }, [flashlightOn, triggerMonologue]);
+  const handleWakeCompleteRef = useRef(handleWakeComplete);
+  handleWakeCompleteRef.current = handleWakeComplete;
 
   const handleToggleMinimap = useCallback(() => {
     if (!showTestMinimap) return;
@@ -649,6 +703,9 @@ export default function App() {
               rootEl.dataset.footstepSurface = params.surface;
             }
           },
+          onWakeCutsceneComplete: () => {
+            handleWakeCompleteRef.current();
+          },
         },
         initialQuality,
       );
@@ -674,6 +731,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+
+      if (!playModeRef.current && screenRef.current !== 'studio') return;
 
       if (playModeRef.current) {
         if (e.code === 'KeyF') {
@@ -794,7 +853,7 @@ export default function App() {
       )}
 
       {/* Subtle Architectural Optical Frame Corners (Studio desktop only, framing the viewport without overlapping HUD) */}
-      {!playMode && (
+      {!playMode && screen === 'studio' && (
         <div className="pointer-events-none fixed inset-3.5 z-10 hidden sm:block" aria-hidden="true">
           <div className="absolute top-0 left-0 w-3.5 h-3.5 border-t border-l border-white/[0.15]" />
           <div className="absolute top-0 right-0 w-3.5 h-3.5 border-t border-r border-white/[0.15]" />
@@ -817,6 +876,7 @@ export default function App() {
       />
 
       {/* Top-Left Unboxed Editorial Specimen Plate (Zero pills, zero pulsing dots, clean typographic hierarchy) */}
+      {(playMode || screen === 'studio') && (
       <header
         style={{
           top: 'max(1.15rem, env(safe-area-inset-top))',
@@ -871,9 +931,10 @@ export default function App() {
           </div>
         )}
       </header>
+      )}
 
       {/* Interactive 3D Hover Prompt (Studio mode only) */}
-      {!playMode && blueprintHoverLabel && (
+      {!playMode && screen === 'studio' && blueprintHoverLabel && (
         <div className="pointer-events-none fixed top-18 left-1/2 -translate-x-1/2 z-20 max-w-[90vw] truncate studio-panel border border-[#5fa38d]/45 px-3.5 py-1.5 rounded-md text-xs text-[#edf1f3] animate-toast-in">
           <span className="text-[#8bc9b5] mr-1.5">
             {zoneId === 'Z00' ? '進入區域' : '場景互動'}
@@ -930,6 +991,16 @@ export default function App() {
         </div>
       )}
 
+      {/* Opening flow: title menu → skip-able preload gate */}
+      {screen === 'menu' && <MainMenu onStart={beginLoading} />}
+      {screen === 'loading' && (
+        <LoadingScreen
+          loaded={preloadProgress.loaded}
+          total={preloadProgress.total}
+          onSkip={skipLoading}
+        />
+      )}
+
       {/* First-Person Survival-Horror HUD OR Studio Bottom Control Dock */}
       {playMode ? (
         <FirstPersonHud
@@ -959,7 +1030,7 @@ export default function App() {
           onVirtualMove={handleVirtualMove}
           onExitPlayMode={handleExitPlayMode}
         />
-      ) : (
+      ) : screen === 'studio' ? (
         <ControlDock
           zone={zone}
           scalePreset={scalePreset}
@@ -1000,7 +1071,7 @@ export default function App() {
           onExportGlb={handleExportGlb}
           onEnterPlayMode={handleEnterPlayMode}
         />
-      )}
+      ) : null}
 
       {/* Interactive Puzzle Progress, E1–E5 Linkage & GDD Ch.8 Clue Archive Drawer */}
       <PuzzleHudDrawer

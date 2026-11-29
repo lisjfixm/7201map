@@ -162,6 +162,32 @@ export interface SceneEngineCallbacks {
   onZonePromoted?: (newZoneId: ZoneId, zoneName: string) => void;
   onMinimapDataChange?: (snapshot: ZoneMinimapSnapshot | null) => void;
   onFootstep?: (params: FootstepSynthParams) => void;
+  onWakeCutsceneComplete?: () => void;
+}
+
+interface WakeCutscenePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+function smoothstep01(t: number): number {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+}
+
+function lerpWakePose(a: WakeCutscenePose, b: WakeCutscenePose, k: number): WakeCutscenePose {
+  return {
+    x: a.x + (b.x - a.x) * k,
+    y: a.y + (b.y - a.y) * k,
+    z: a.z + (b.z - a.z) * k,
+    yaw: a.yaw + (b.yaw - a.yaw) * k,
+    pitch: a.pitch + (b.pitch - a.pitch) * k,
+    roll: a.roll + (b.roll - a.roll) * k,
+  };
 }
 
 interface MountedAdjacentRoom {
@@ -230,6 +256,14 @@ export class SceneEngine {
   private activeCrosshairCabinet: ArchiveCabinetTarget | null = null;
   private activeCrosshairCassette: CassetteTapeTarget | null = null;
   private lastTargetScanMs = 0;
+
+  // Wake cutscene: lying on the Z01 bed → sit up → stand, before first-person control
+  private wakeActive = false;
+  private wakeStartMs = 0;
+  private wakePoses: { lie: WakeCutscenePose; sit: WakeCutscenePose; stand: WakeCutscenePose } | null = null;
+  private static readonly WAKE_DURATION = 3.6;
+  private static readonly WAKE_SIT_AT = 0.22;
+  private static readonly WAKE_STAND_AT = 0.52;
 
   // Randomized velocity + surface footstep system & test minimap spatial cache
   private footstepRaycaster = new THREE.Raycaster();
@@ -1552,6 +1586,94 @@ export class SceneEngine {
     this.flashlightTarget.updateMatrixWorld();
   }
 
+  /**
+   * Play the opening wake cutscene in Z01: the camera starts lying on the bed,
+   * eases upright to a seated pose, then stands beside the bed. Player input
+   * stays disabled until the cutscene reports completion.
+   */
+  public beginWakeCutscene(): void {
+    if (this.wakeActive) return;
+    if (this.currentZoneId !== 'Z01') {
+      this.loadZone('Z01', 'main', true);
+    }
+    this.walkBounds = computeRoomWalkBounds(ZONE_MAP[this.currentZoneId], this.currentScale);
+
+    // The door on the north-east wall is the natural wake-up facing direction.
+    const standEye: [number, number, number] = [-0.62, STANDING_EYE_HEIGHT, -0.35];
+    const doorTarget: [number, number, number] = [0.85, 1.05, -2.25];
+    const { yaw: standYaw, pitch: standPitch } = computeYawPitchFromLook(standEye, doorTarget);
+
+    this.wakePoses = {
+      lie: { x: -1.38, y: 0.72, z: -1.03, yaw: standYaw, pitch: -0.32, roll: 0.05 },
+      sit: { x: -1.28, y: 1.05, z: -0.62, yaw: standYaw, pitch: -0.06, roll: 0.02 },
+      stand: { x: standEye[0], y: standEye[1], z: standEye[2], yaw: standYaw, pitch: standPitch, roll: 0 },
+    };
+
+    this.controls.enabled = false;
+    this.activeLookPointerId = null;
+    this.wakeActive = true;
+    this.wakeStartMs = performance.now();
+    this.applyWakePose(this.wakePoses.lie);
+    this.camera.getWorldDirection(_lookDir);
+    this.controls.target.copy(this.camera.position).addScaledVector(_lookDir, 2.5);
+    this.controls.update();
+  }
+
+  private applyWakePose(pose: WakeCutscenePose): void {
+    this.camera.rotation.order = 'YXZ';
+    this.camera.position.set(pose.x, pose.y, pose.z);
+    this.camera.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+  }
+
+  private updateWakeCutscene(nowMs: number): void {
+    if (!this.wakePoses) return;
+    const t = Math.min(1, Math.max(0, (nowMs - this.wakeStartMs) / 1000 / SceneEngine.WAKE_DURATION));
+    const { lie, sit, stand } = this.wakePoses;
+
+    let pose: WakeCutscenePose;
+    if (t < SceneEngine.WAKE_SIT_AT) {
+      pose = lie;
+    } else if (t < SceneEngine.WAKE_STAND_AT) {
+      const k = smoothstep01((t - SceneEngine.WAKE_SIT_AT) / (SceneEngine.WAKE_STAND_AT - SceneEngine.WAKE_SIT_AT));
+      pose = lerpWakePose(lie, sit, k);
+    } else {
+      const k = smoothstep01((t - SceneEngine.WAKE_STAND_AT) / (1 - SceneEngine.WAKE_STAND_AT));
+      pose = lerpWakePose(sit, stand, k);
+    }
+
+    // Subtle breathing settle once the player is on their feet.
+    if (t >= SceneEngine.WAKE_STAND_AT) {
+      const settle = smoothstep01((t - SceneEngine.WAKE_STAND_AT) / 0.3);
+      pose.y += Math.sin(nowMs / 480) * 0.006 * settle;
+    }
+
+    this.applyWakePose(pose);
+
+    if (t >= 1) {
+      this.wakeActive = false;
+      this.controls.enabled = false;
+      const floorY = sampleFloorElevation(stand.x, stand.z, this.walkBounds);
+      const eyeH = Math.min(this.walkBounds.ceilingY - 0.35, STANDING_EYE_HEIGHT);
+      this.fpState = {
+        x: stand.x,
+        y: floorY + eyeH,
+        z: stand.z,
+        yaw: stand.yaw,
+        pitch: stand.pitch,
+        crouching: this.crouching,
+        bobPhase: 0,
+        bobOffsetY: 0,
+        bobOffsetX: 0,
+        stepAccumulator: 0,
+      };
+      this.callbacks.onWakeCutsceneComplete?.();
+      // Keep the orbit target aligned with the stand gaze so setPlayMode inherits the same facing.
+      this.camera.getWorldDirection(_lookDir);
+      this.controls.target.copy(this.camera.position).addScaledVector(_lookDir, 2.5);
+      this.controls.update();
+    }
+  }
+
   public setPlayMode(enabled: boolean) {
     if (this.playMode === enabled) return;
     this.playMode = enabled;
@@ -2119,7 +2241,9 @@ export class SceneEngine {
       this.lastFrameMs = nowMs;
       const elapsed = (nowMs - this.startMs) / 1000;
 
-      if (this.playMode) {
+      if (this.wakeActive) {
+        this.updateWakeCutscene(nowMs);
+      } else if (this.playMode) {
         let fwd = this.virtualMove.forward;
         let right = this.virtualMove.right;
         if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
