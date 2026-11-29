@@ -451,6 +451,13 @@ export default function App() {
     enterWakeSequence();
   }, [enterWakeSequence]);
 
+  const handleWakeSeenWall = useCallback(() => {
+    if (loopLevelRef.current >= 2) triggerMonologue('loop_wake', 'Z01');
+    else triggerMonologue('wake', 'Z01');
+  }, [triggerMonologue]);
+  const handleWakeSeenWallRef = useRef(handleWakeSeenWall);
+  handleWakeSeenWallRef.current = handleWakeSeenWall;
+
   const handleWakeComplete = useCallback(() => {
     setMaterialsOpen(false);
     setAuditOpen(false);
@@ -465,10 +472,8 @@ export default function App() {
     engine?.setVirtualSprint(false);
     engine?.setFlashlight(flashlightOn);
     engine?.setPlayMode(true);
-    if (loopLevelRef.current >= 2) triggerMonologue('loop_wake', 'Z01');
-    else triggerMonologue('wake', 'Z01');
     setScreen('play');
-  }, [flashlightOn, triggerMonologue]);
+  }, [flashlightOn]);
   const handleWakeCompleteRef = useRef(handleWakeComplete);
   handleWakeCompleteRef.current = handleWakeComplete;
 
@@ -705,6 +710,9 @@ export default function App() {
           },
           onWakeCutsceneComplete: () => {
             handleWakeCompleteRef.current();
+          },
+          onWakeSeenWall: () => {
+            handleWakeSeenWallRef.current();
           },
         },
         initialQuality,

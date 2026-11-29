@@ -163,6 +163,7 @@ export interface SceneEngineCallbacks {
   onMinimapDataChange?: (snapshot: ZoneMinimapSnapshot | null) => void;
   onFootstep?: (params: FootstepSynthParams) => void;
   onWakeCutsceneComplete?: () => void;
+  onWakeSeenWall?: () => void;
 }
 
 interface WakeCutscenePose {
@@ -180,11 +181,12 @@ function smoothstep01(t: number): number {
 }
 
 function lerpWakePose(a: WakeCutscenePose, b: WakeCutscenePose, k: number): WakeCutscenePose {
+  const yawDiff = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
   return {
     x: a.x + (b.x - a.x) * k,
     y: a.y + (b.y - a.y) * k,
     z: a.z + (b.z - a.z) * k,
-    yaw: a.yaw + (b.yaw - a.yaw) * k,
+    yaw: a.yaw + yawDiff * k,
     pitch: a.pitch + (b.pitch - a.pitch) * k,
     roll: a.roll + (b.roll - a.roll) * k,
   };
@@ -257,13 +259,22 @@ export class SceneEngine {
   private activeCrosshairCassette: CassetteTapeTarget | null = null;
   private lastTargetScanMs = 0;
 
-  // Wake cutscene: lying on the Z01 bed → sit up → stand, before first-person control
+  // Wake cutscene: lying on the Z01 bed → sit up → turn right to the wall →
+  // turn left during the opening line → stand, before first-person control
   private wakeActive = false;
   private wakeStartMs = 0;
-  private wakePoses: { lie: WakeCutscenePose; sit: WakeCutscenePose; stand: WakeCutscenePose } | null = null;
-  private static readonly WAKE_DURATION = 3.6;
-  private static readonly WAKE_SIT_AT = 0.22;
-  private static readonly WAKE_STAND_AT = 0.52;
+  private wakePoses: {
+    lie: WakeCutscenePose;
+    sit: WakeCutscenePose;
+    wall: WakeCutscenePose;
+    turn: WakeCutscenePose;
+    stand: WakeCutscenePose;
+  } | null = null;
+  private wakeWallFired = false;
+  private static readonly WAKE_DURATION = 5.0;
+  private static readonly WAKE_SIT_END = 0.22;
+  private static readonly WAKE_WALL_END = 0.38;
+  private static readonly WAKE_TURN_END = 0.62;
 
   // Randomized velocity + surface footstep system & test minimap spatial cache
   private footstepRaycaster = new THREE.Raycaster();
@@ -1587,9 +1598,10 @@ export class SceneEngine {
   }
 
   /**
-   * Play the opening wake cutscene in Z01: the camera starts lying on the bed,
-   * eases upright to a seated pose, then stands beside the bed. Player input
-   * stays disabled until the cutscene reports completion.
+   * Play the opening wake cutscene in Z01: lie on the bed staring at the
+   * ceiling, sit up, turn right to face the side wall (opening line fires
+   * there), turn left while the line plays, then stand and restore the normal
+   * eye height. Player input stays disabled until completion.
    */
   public beginWakeCutscene(): void {
     if (this.wakeActive) return;
@@ -1598,16 +1610,19 @@ export class SceneEngine {
     }
     this.walkBounds = computeRoomWalkBounds(ZONE_MAP[this.currentZoneId], this.currentScale);
 
-    // The door on the north-east wall is the natural wake-up facing direction.
+    const lieEye: [number, number, number] = [-1.38, 0.72, -1.03];
+    const sitEye: [number, number, number] = [-1.28, 1.05, -0.62];
     const standEye: [number, number, number] = [-0.62, STANDING_EYE_HEIGHT, -0.35];
-    const doorTarget: [number, number, number] = [0.85, 1.05, -2.25];
-    const { yaw: standYaw, pitch: standPitch } = computeYawPitchFromLook(standEye, doorTarget);
+    const doorTarget: [number, number, number] = [0.85, 1.15, -2.25];
 
-    this.wakePoses = {
-      lie: { x: -1.38, y: 0.72, z: -1.03, yaw: standYaw, pitch: -0.32, roll: 0.05 },
-      sit: { x: -1.28, y: 1.05, z: -0.62, yaw: standYaw, pitch: -0.06, roll: 0.02 },
-      stand: { x: standEye[0], y: standEye[1], z: standEye[2], yaw: standYaw, pitch: standPitch, roll: 0 },
-    };
+    const lie = { ...computeYawPitchFromLook(lieEye, [-1.38, 2.7, -1.03]), x: lieEye[0], y: lieEye[1], z: lieEye[2], roll: 0.05 };
+    const sit = { ...computeYawPitchFromLook(sitEye, [-1.28, 1.05, 1.2]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0.02 };
+    const wall = { ...computeYawPitchFromLook(sitEye, [-1.85, 1.1, -0.55]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0 };
+    const turn = { ...computeYawPitchFromLook(sitEye, doorTarget), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0 };
+    const stand = { ...computeYawPitchFromLook(standEye, doorTarget), x: standEye[0], y: standEye[1], z: standEye[2], roll: 0 };
+
+    this.wakePoses = { lie, sit, wall, turn, stand };
+    this.wakeWallFired = false;
 
     this.controls.enabled = false;
     this.activeLookPointerId = null;
@@ -1628,22 +1643,31 @@ export class SceneEngine {
   private updateWakeCutscene(nowMs: number): void {
     if (!this.wakePoses) return;
     const t = Math.min(1, Math.max(0, (nowMs - this.wakeStartMs) / 1000 / SceneEngine.WAKE_DURATION));
-    const { lie, sit, stand } = this.wakePoses;
+    const { lie, sit, wall, turn, stand } = this.wakePoses;
 
     let pose: WakeCutscenePose;
-    if (t < SceneEngine.WAKE_SIT_AT) {
+    if (t < SceneEngine.WAKE_SIT_END) {
       pose = lie;
-    } else if (t < SceneEngine.WAKE_STAND_AT) {
-      const k = smoothstep01((t - SceneEngine.WAKE_SIT_AT) / (SceneEngine.WAKE_STAND_AT - SceneEngine.WAKE_SIT_AT));
+    } else if (t < SceneEngine.WAKE_WALL_END) {
+      const k = smoothstep01((t - SceneEngine.WAKE_SIT_END) / (SceneEngine.WAKE_WALL_END - SceneEngine.WAKE_SIT_END));
       pose = lerpWakePose(lie, sit, k);
+    } else if (t < SceneEngine.WAKE_TURN_END) {
+      const k = smoothstep01((t - SceneEngine.WAKE_WALL_END) / (SceneEngine.WAKE_TURN_END - SceneEngine.WAKE_WALL_END));
+      pose = lerpWakePose(sit, wall, k);
+      if (!this.wakeWallFired) {
+        this.wakeWallFired = true;
+        this.callbacks.onWakeSeenWall?.();
+      }
     } else {
-      const k = smoothstep01((t - SceneEngine.WAKE_STAND_AT) / (1 - SceneEngine.WAKE_STAND_AT));
-      pose = lerpWakePose(sit, stand, k);
+      const k = smoothstep01((t - SceneEngine.WAKE_TURN_END) / (1 - SceneEngine.WAKE_TURN_END));
+      // Left turn while the opening line plays, then rise to standing height.
+      pose = lerpWakePose(wall, turn, Math.min(1, k * 1.6));
+      pose = lerpWakePose(pose, stand, k);
     }
 
     // Subtle breathing settle once the player is on their feet.
-    if (t >= SceneEngine.WAKE_STAND_AT) {
-      const settle = smoothstep01((t - SceneEngine.WAKE_STAND_AT) / 0.3);
+    if (t >= SceneEngine.WAKE_TURN_END) {
+      const settle = smoothstep01((t - SceneEngine.WAKE_TURN_END) / 0.3);
       pose.y += Math.sin(nowMs / 480) * 0.006 * settle;
     }
 
