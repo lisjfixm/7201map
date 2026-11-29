@@ -271,10 +271,10 @@ export class SceneEngine {
     stand: WakeCutscenePose;
   } | null = null;
   private wakeWallFired = false;
-  private static readonly WAKE_DURATION = 5.0;
-  private static readonly WAKE_SIT_END = 0.22;
-  private static readonly WAKE_WALL_END = 0.38;
-  private static readonly WAKE_TURN_END = 0.62;
+  private static readonly WAKE_DURATION = 6.0;
+  private static readonly WAKE_SIT_END = 0.3;
+  private static readonly WAKE_WALL_END = 0.46;
+  private static readonly WAKE_TURN_END = 0.72;
 
   // Randomized velocity + surface footstep system & test minimap spatial cache
   private footstepRaycaster = new THREE.Raycaster();
@@ -1615,9 +1615,11 @@ export class SceneEngine {
     const standEye: [number, number, number] = [-0.62, STANDING_EYE_HEIGHT, -0.35];
     const doorTarget: [number, number, number] = [0.85, 1.15, -2.25];
 
+    // Sit facing into the room (east); a right turn brings the south window
+    // wall into view; a left turn then sweeps back toward the door.
     const lie = { ...computeYawPitchFromLook(lieEye, [-1.38, 2.7, -1.03]), x: lieEye[0], y: lieEye[1], z: lieEye[2], roll: 0.05 };
-    const sit = { ...computeYawPitchFromLook(sitEye, [-1.28, 1.05, 1.2]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0.02 };
-    const wall = { ...computeYawPitchFromLook(sitEye, [-1.85, 1.1, -0.55]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0 };
+    const sit = { ...computeYawPitchFromLook(sitEye, [1.8, 1.05, -0.62]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0.02 };
+    const wall = { ...computeYawPitchFromLook(sitEye, [-1.28, 1.0, 2.0]), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: -0.02 };
     const turn = { ...computeYawPitchFromLook(sitEye, doorTarget), x: sitEye[0], y: sitEye[1], z: sitEye[2], roll: 0 };
     const stand = { ...computeYawPitchFromLook(standEye, doorTarget), x: standEye[0], y: standEye[1], z: standEye[2], roll: 0 };
 
@@ -1646,8 +1648,11 @@ export class SceneEngine {
     const { lie, sit, wall, turn, stand } = this.wakePoses;
 
     let pose: WakeCutscenePose;
+    let breathingAmp = 0.006;
     if (t < SceneEngine.WAKE_SIT_END) {
+      // Resting on the back, slow breathing.
       pose = lie;
+      breathingAmp = 0.008;
     } else if (t < SceneEngine.WAKE_WALL_END) {
       const k = smoothstep01((t - SceneEngine.WAKE_SIT_END) / (SceneEngine.WAKE_WALL_END - SceneEngine.WAKE_SIT_END));
       pose = lerpWakePose(lie, sit, k);
@@ -1660,16 +1665,16 @@ export class SceneEngine {
       }
     } else {
       const k = smoothstep01((t - SceneEngine.WAKE_TURN_END) / (1 - SceneEngine.WAKE_TURN_END));
-      // Left turn while the opening line plays, then rise to standing height.
-      pose = lerpWakePose(wall, turn, Math.min(1, k * 1.6));
-      pose = lerpWakePose(pose, stand, k);
+      // Left turn back toward the door while the line plays, then push off and rise.
+      const turned = lerpWakePose(wall, turn, Math.min(1, k * 1.4));
+      pose = lerpWakePose(turned, stand, k);
+      // Small knee dip before extending to full height.
+      pose.y -= Math.sin(Math.PI * k) * 0.05;
+      breathingAmp = 0.006;
     }
 
-    // Subtle breathing settle once the player is on their feet.
-    if (t >= SceneEngine.WAKE_TURN_END) {
-      const settle = smoothstep01((t - SceneEngine.WAKE_TURN_END) / 0.3);
-      pose.y += Math.sin(nowMs / 480) * 0.006 * settle;
-    }
+    // Gentle breathing through every phase, fading as the player settles standing.
+    pose.y += Math.sin(nowMs / 620) * breathingAmp;
 
     this.applyWakePose(pose);
 
