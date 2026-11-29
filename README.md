@@ -19,6 +19,12 @@ View your app in AI Studio: https://ai.studio/apps/6766beb6-0611-4db1-94be-ab65f
 3. Run the app:
    `npm run dev`
 
+## 線上把玩
+
+**https://lisjfixm.github.io/7201map/**
+
+部署方式：`gh-pages` 分支存放 `vite build` 產出的靜態檔，Pages 從該分支根目錄發布。本地 build 用 `VITE_BASE=/7201map/` 產生子路徑基底；未設此變數時本機 dev 預設根路徑。
+
 ## vdb 版本說明（豆包階段）
 
 - **vdb 0.3**：四間恐怖設施新房落地——Z35 磁帶存放庫、Z38 監視器機房、Z40 標本處理室、Z43 單向玻璃觀察廊；補上對應 BGM 主題對照、雙語內白台詞與路線順序；修復 GLB 匯出 DataTexture 失敗；補齊 Z30 值班表/天花風扇、Z32 地面毛巾牙刷/鏽痕/排氣柵/霧面門板/閃爍燈管。
