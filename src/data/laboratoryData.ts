@@ -1,3 +1,29 @@
+import {
+  MATERIAL_PROMPTS_EN,
+  ZONE_PROMPTS_EN,
+} from './scaleExpansionData';
+
+export {
+  CHECKLIST_SCALE_ITEMS,
+  MATERIAL_PROMPTS_EN,
+  NEGATIVE_PROMPT_EN,
+  SCALE_ORDER,
+  SCALE_PRESETS,
+  SUB_AREA_CONNECTION_PROMPT_EN,
+  ZONE_BASE_GEOMETRY,
+  ZONE_PROMPTS_EN,
+  computeScaledCameras,
+  computeSubAreaCamera,
+  getLoopDefaultScale,
+  getZoneScaledMetrics,
+  getZoneSubAreas,
+  type ScalePreset,
+  type ScalePresetSpec,
+  type SubAreaSpec,
+  type ZoneBaseGeometrySpec,
+  type ZoneScaledMetrics,
+} from './scaleExpansionData';
+
 export type ZoneId =
   | 'Z00'
   | 'Z01'
@@ -20,7 +46,22 @@ export type ZoneId =
   | 'Z18'
   | 'Z19'
   | 'Z20'
-  | 'Z21';
+  | 'Z21'
+  | 'Z22'
+  | 'Z23'
+  | 'Z24'
+  | 'Z25'
+  | 'Z26'
+  | 'Z27'
+  | 'Z28'
+  | 'Z29'
+  | 'Z30'
+  | 'Z31'
+  | 'Z32'
+  | 'Z35'
+  | 'Z38'
+  | 'Z40'
+  | 'Z43';
 
 export type FloorKey = 'PLAN' | 'B0' | 'B1' | 'B2' | 'B3' | 'B4' | 'B5' | 'LOOP5';
 
@@ -82,6 +123,7 @@ export interface MaterialCardSpec {
   wearRule: string;
   closeUp: string;
   promptCn: string;
+  promptEn?: string;
   roughness: number;
   metalness: number;
   swatchColor: string;
@@ -263,7 +305,7 @@ export const ZONES: ZoneSpec[] = [
     floorLabel: '全層藍圖',
     name: '建圖平面圖（六層垂直剖面）',
     role: '全棟六層拓撲總覽與接口方向基準圖，點擊各區色塊可直接進入 3D 場景。',
-    dimensions: 'B0–B5 + 五週目鏡廊（共 21 區）',
+    dimensions: 'B0–B5 + 五週目鏡廊（共 33 區）',
     fogDensity: 0.0,
     accentColor: '#ff3b30',
     exceptionLight: '藍圖明度分級（B5 與 Z21 最深）',
@@ -339,8 +381,10 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M08', 'M09', 'M10', 'M11', 'M12'],
     connections: [
       { targetId: 'Z01', label: '西端綠門 → Z01 起始房', doorType: '橄欖綠漆鋼門', behindSight: '107 號房檯燈暖光' },
+      { targetId: 'Z22', label: '西側半開鋼門 → Z22 B1 鍋爐配管室（閥門謎題）', doorType: '半開宿舍鋼門（把手鏽、門縫滲熱氣）', behindSight: '三台鏽蝕鍋爐與 3000K 垂吊工作燈' },
       { targetId: 'Z03', label: '東端梯口 → Z03 上行樓梯井', doorType: '敞開梯口（黃色防滑條起點）', behindSight: '混凝土梯級向上、應急燈微紅' },
       { targetId: 'Z06', label: '中段左牆缺口 → Z06 維修井', doorType: '0.7 m 破牆缺口（鋼筋外露）', behindSight: '維修井黃色工作燈與爬梯' },
+      { targetId: 'Z32', label: '南側東段鋼門 → Z32 B1 共用淋浴與盥洗室', doorType: '標準鋼門（黃銅把手）', behindSight: '白磁磚半高淋浴隔間與霧面長鏡' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景', description: '西端眼高 1.7m 正對軸線向東看，12 扇門框節奏收束', position: [-8.2, 1.7, 0.0], target: [8.5, 1.55, 0.0], fov: 68 },
@@ -361,13 +405,13 @@ export const ZONES: ZoneSpec[] = [
     id: 'Z03',
     floor: 'B1',
     floorLabel: 'B1 ↔ B0',
-    name: '折返樓梯井',
-    role: 'B1 東端通往 B0 地面門廳的混凝土現澆折返樓梯。',
-    dimensions: '梯寬 1.6 m × 兩段 12 級 × 平台 2.4 m',
-    fogDensity: 0.05,
+    name: '樓梯井',
+    role: 'B1 東端通往 B0 地面門廳的混凝土現澆樓梯井；各週目井道大小相同、僅高度隨週目層數遞增（一週目直線單段、二週目折返 1 層、三週目 2 層、四至五週目 4 層）。',
+    dimensions: '3.6 × 6.2 × 4.8 m（一週目直線單段）',
+    fogDensity: 0.044,
     accentColor: '#ff3b30',
-    exceptionLight: '頂端平台門縫冷白漏光 + 下半段紅色應急燈',
-    atmosphere: '梯井向下沒入黑霧，腳步與牆腳鞋底擦痕暗示反覆上下。',
+    exceptionLight: '頂端平台門縫冷白漏光 + 平台紅色應急燈',
+    atmosphere: '同尺寸混凝土井道隨週目逐層拉高，腳步與牆腳鞋底擦痕暗示反覆攀爬。',
     propCount: 108,
     materials: ['M01', 'M08', 'M09', 'M10', 'M12'],
     connections: [
@@ -375,9 +419,9 @@ export const ZONES: ZoneSpec[] = [
       { targetId: 'Z04', label: '上端平台門 → Z04 B0 門廳', doorType: '平台防火門（門縫漏冷光）', behindSight: '門廳冷白應急燈與玻璃磚灰光' },
     ],
     cameras: [
-      { id: 'main', label: '鏡頭 1・主景仰視', description: '站下端梯口仰視 15 度，兩段梯級節奏向上收束', position: [-0.9, 1.7, 3.3], target: [0.2, 3.1, -1.6], fov: 72 },
-      { id: 'connection', label: '鏡頭 2・平台門連接點', description: '頂端平台門縫冷白光切入梯井塵埃', position: [-0.8, 4.1, -0.4], target: [0.95, 4.3, 2.1], fov: 70 },
-      { id: 'wall', label: '鏡頭 3・牆面特寫', description: '踏步磨穿防滑條、鞋底擦痕與模板噴漆向上箭頭', position: [0.1, 2.75, 0.2], target: [0.0, 2.6, -2.1], fov: 68 },
+      { id: 'main', label: '鏡頭 1・直線梯仰視（一週目）', description: '站下端梯口直視單段直線樓梯，不用拐彎即直抵頂端 B0 平台門', position: [0, 1.55, 2.72], target: [0, 2.45, -2.85], fov: 72 },
+      { id: 'connection', label: '鏡頭 2・頂端平台門', description: '沿直線梯向上逼近北側 B0 門，冷白門縫光切入梯井', position: [0.32, 3.25, 0.25], target: [0, 3.1, -3.02], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・牆面與扶手特寫', description: '踏步磨穿防滑條、配電箱與模板噴漆向上箭頭', position: [-0.25, 3.25, -0.45], target: [-1.18, 3.2, -3.02], fov: 68 },
     ],
     wallsSummary: [
       '梯段牆：粗糙混凝土模板縫、每級黃防滑條部分磨穿、牆腳黑色鞋擦痕向上漸淡',
@@ -405,6 +449,8 @@ export const ZONES: ZoneSpec[] = [
     connections: [
       { targetId: 'Z03', label: '西側平台門 → Z03 折返樓梯井', doorType: '平台門', behindSight: '樓梯井應急紅光' },
       { targetId: 'Z05', label: '東側廊口 → Z05 迎賓走廊（燈廊）', doorType: '敞開廊口（燈箱排隊起點）', behindSight: '22m 燈廊盡頭唯一暖白吊燈' },
+      { targetId: 'Z28', label: '櫃台後活動木板牆 → Z28 櫃台後夾層（徽章謎題）', doorType: '可推開活動木板牆（門縫透灰光）', behindSight: '軟木留言牆與 2700K 暖黃壁燈' },
+      { targetId: 'Z30', label: '北牆東側鋼門 → Z30 B0 保安值班室', doorType: '標準鋼門（黃銅把手）', behindSight: '十二螢幕監控牆與 4200K 冷白值班燈' },
       { targetId: null, label: '北／東側焊死鐵閘（不可通）', doorType: '鐵鍊纏繞、掛鎖與焊疤', behindSight: '閘後漆黑，完全封死' },
     ],
     cameras: [
@@ -437,6 +483,7 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M02', 'M03', 'M04', 'M08', 'M10', 'M12'],
     connections: [
       { targetId: 'Z04', label: '西側廊口 → Z04 B0 地面門廳', doorType: '敞開廊口', behindSight: '門廳冷白應急燈與旋轉閘機' },
+      { targetId: 'Z31', label: '北牆東段鋼門 → Z31 B0 信箱與公告走廊', doorType: '標準鋼門（黃銅把手）', behindSight: '雙排鋼製信箱組、公告欄與薄地霧' },
       { targetId: null, label: '東端焊死門（外部封死）', doorType: '門把已拆、焊疤與殘留警示膠帶', behindSight: '完全封閉，不可通行' },
     ],
     cameras: [
@@ -469,6 +516,7 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M08', 'M10', 'M11', 'M12'],
     connections: [
       { targetId: 'Z02', label: '缺口回望 → Z02 B1 宿舍走廊', doorType: '0.7 m 破牆缺口（外露鋼筋）', behindSight: '逐漸變暗的宿舍走廊' },
+      { targetId: 'Z22', label: '側牆支管隔熱門 → Z22 B1 鍋爐配管室', doorType: '雙層石棉隔熱門（解謎開啟）', behindSight: '鍋爐配管室蒸氣管與壓力表' },
       { targetId: 'Z07', label: '爬梯下井 → Z07 B2 檔案室主廳', doorType: '4 m 垂直鏽爬梯＋窄維修門', behindSight: 'B2 檔案室冷白燈管與墨綠門縫' },
     ],
     cameras: [
@@ -535,6 +583,7 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M03', 'M05', 'M08', 'M10', 'M12'],
     connections: [
       { targetId: 'Z07', label: '繞出狹道 → Z07 檔案室主廳', doorType: '櫃間開放走道', behindSight: '主廳冷白燈管與東側合金門方向' },
+      { targetId: 'Z23', label: '狹道盡頭隱藏木門 → Z23 封存卷宗庫（抽屜謎題）', doorType: '貼吸音棉半開隱藏木門', behindSight: '兩排木質卷宗抽屜與冷白單燈' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・蹲低主景', description: '蹲低 1.1 m 沿 1.2 m 狹道看向盡頭溢光與滾落手電筒', position: [0.0, 1.1, 3.4], target: [0.0, 1.0, -4.0], fov: 74 },
@@ -566,6 +615,7 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M04', 'M05', 'M08', 'M10', 'M12'],
     connections: [
       { targetId: 'Z07', label: '南／西側半開木門 → Z07 檔案室主廳', doorType: '貼吸音棉半開木門', behindSight: '檔案室主廳冷白燈與櫃陣' },
+      { targetId: 'Z35', label: '東側混凝土門（小觀察槽）→ Z35 磁帶存放庫', doorType: '混凝土門（小觀察槽）', behindSight: '存放庫 2700K 琥珀工作燈與磁帶盒架' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景磁帶機牆', description: '站門內 2 m 平視略俯 8 度，正面觀看八台旋轉磁帶機與雙色光分割', position: [0.2, 1.7, 1.9], target: [0.0, 1.3, -2.3], fov: 68 },
@@ -694,6 +744,8 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M05', 'M06', 'M08', 'M09', 'M10', 'M12'],
     connections: [
       { targetId: 'Z11', label: '北牆隔音門 → Z11 監控長廊', doorType: '吸音棉隔音門（鏽把手）', behindSight: '長廊藍白掃掠光錐' },
+      { targetId: 'Z24', label: '後側配電小門 → Z24 配電保險絲室（電路旁路）', doorType: '隔音門後側黑鐵小門', behindSight: '三面斷路器盤與冷白防爆燈' },
+      { targetId: 'Z38', label: '西側半開鋼門 → Z38 監視器機房', doorType: '半開鋼門（電纜線槽）', behindSight: '機房十二螢幕牆與 VTR 機櫃訊號燈' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景 CRT 電視牆', description: '站電視牆前 3.5 m 平視，12 台米黃外殼 CRT 雪花矩陣為主體', position: [1.4, 1.7, 0.2], target: [-3.8, 1.45, 0.0], fov: 70 },
@@ -757,8 +809,10 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M02', 'M03', 'M06', 'M08', 'M09', 'M10', 'M12'],
     connections: [
       { targetId: 'Z14', label: '西側氣密門 → Z14 氣密過渡艙', doorType: '圓舷窗氣密門', behindSight: '消毒噴嘴與白霧小艙' },
+      { targetId: 'Z25', label: '西北角推拉門 → Z25 動物實驗籠區（氣味迷宮）', doorType: '不鏽鋼框推拉門（磨亮軌道）', behindSight: '兩列鐵籠與低處流動白霧' },
       { targetId: 'Z16', label: '東牆推拉門（北）→ Z16 配藥間', doorType: '不鏽鋼框推拉門（磨亮軌道）', behindSight: '配藥間 4500K 綠白通風櫃光' },
       { targetId: 'Z17', label: '東牆推拉門（南）→ Z17 冷藏庫', doorType: '結霜不鏽鋼推拉門', behindSight: '冷藏庫冷藍 LED 與霜霧' },
+      { targetId: 'Z40', label: '北側鋼製門 → Z40 標本處理室', doorType: '鋼製入口門（磁磚裙帶化學漬）', behindSight: '處理室偏綠 4500K 排罩燈與標本櫃' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景貨架與霧層', description: '站貨架端頭平視略俯 5 度，六排瓶桶矩陣與三處貼地白霧層次', position: [-7.5, 1.85, 3.6], target: [4.5, 1.25, -1.8], fov: 72 },
@@ -790,6 +844,7 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M02', 'M04', 'M05', 'M06', 'M08', 'M10', 'M12'],
     connections: [
       { targetId: 'Z15', label: '西牆推拉門 → Z15 B4 試劑倉主倉', doorType: '不鏽鋼框推拉門', behindSight: '試劑倉貨架與低空遮味霧' },
+      { targetId: 'Z26', label: '東牆側推拉門 → Z26 秤量調劑室（配方混合）', doorType: '不鏽鋼側推拉門', behindSight: '中央秤量台與冷白偏綠檯燈' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景實驗室', description: '站門口內側平視略俯，北側通風櫃與東側不鏽鋼操作台同框', position: [-2.6, 1.7, 1.3], target: [1.5, 1.25, -1.2], fov: 70 },
@@ -853,7 +908,9 @@ export const ZONES: ZoneSpec[] = [
     materials: ['M01', 'M03', 'M07', 'M08', 'M10', 'M11', 'M12'],
     connections: [
       { targetId: 'Z17', label: '西側升降台 → Z17 B4 冷藏庫', doorType: '液壓升降台', behindSight: '上方冷藍 LED 微光' },
+      { targetId: 'Z27', label: '東側備援側門 → Z27 閘門備用機械室（拉桿齒輪）', doorType: '液壓閘門旁鋼製側門', behindSight: '裸露齒輪組與暗紅應急燈' },
       { targetId: 'Z19', label: '東側液壓閘門 → Z19 終局追逐長廊', doorType: '重型液壓閘門（讀條燈帶＋黃黑框）', behindSight: '60m 追逐長廊紅光應急燈序列' },
+      { targetId: 'Z43', label: '北側半開鋼門 → Z43 單向玻璃觀察廊', doorType: '半開鋼門（核心室前廳）', behindSight: '觀察廊單向玻璃倒影與昏暗壁槽燈' },
     ],
     cameras: [
       { id: 'main', label: '鏡頭 1・主景對角構圖', description: '站西側入口平視略俯 10 度，中央 6m 巨口、三座操作台與東側閘門對角呼應', position: [-8.2, 2.2, 5.2], target: [2.2, 0.9, -1.2], fov: 68 },
@@ -949,6 +1006,7 @@ export const ZONES: ZoneSpec[] = [
     propCount: 128,
     materials: ['M01', 'M06', 'M08', 'M09', 'M12'],
     connections: [
+      { targetId: 'Z29', label: '盡頭側門 → Z29 記憶雕像室（四感官真結局前置）', doorType: '鏡框側門', behindSight: '四座 2.5m 風化抽象石雕與黑白大理石倒影' },
       { targetId: 'Z20', label: '雙開門「捨棄」→ Z20 終局房・改', doorType: '雙開門（刻向上箭頭／停止橫線）', behindSight: '終局房白裙與單束頂光' },
       { targetId: 'Z00', label: '返回全層總覽 → Z00 建圖平面圖', doorType: '拓撲視圖切換', behindSight: '六層垂直剖面藍圖' },
     ],
@@ -967,7 +1025,518 @@ export const ZONES: ZoneSpec[] = [
     promptCn: '場景「鏡之迴廊（五週目）」：精緻手工低模恐怖場景；寬 3.0 公尺、層高 3.2 公尺走廊，靠鏡面反射無限延伸；兩側黑金屬框全身鏡帶水銀老化邊，鏡中映出多重無五官灰白人影剪影；地板黑大理石帶白紋反光如水面；盡頭並立四座 2.5 公尺風化抽象石雕（耳、眼、鼻、口幾何體）與雙開門（一扇向上箭頭、一扇停止橫線）；天花單排頂燈由近而遠逐盞熄滅；鏡頭 16:9、64 度；不露五官、不可讀文字。',
     promptEn: 'Corridor of mirrors, fifth loop: 3.0 m wide, 3.2 m high, visually infinite; full-height black-framed mirrors with silver-edge decay reflecting multiple faceless pale grey silhouettes, black veined marble reflecting like water; four 2.5 m abstract weathered stone carvings (ear, eye, nose, mouth) beside a double door carved with an up-arrow and a stop bar; ceiling lamps dying into depth; no facial features, no legible text.',
   },
+  {
+    id: 'Z22',
+    floor: 'B1',
+    floorLabel: 'B1 住宿區（解謎）',
+    name: 'B1 鍋爐配管室（閥門壓力謎題）',
+    role: 'B1 西側支線機械房，為 Z06 維修井供熱水循環；首個操作型閥門與壓力表謎題。',
+    dimensions: '7.0 × 5.0 × 3.0 m',
+    fogDensity: 0.052,
+    accentColor: '#e0a94c',
+    exceptionLight: '操作檯上方單盞 3000K 垂吊工作燈暖黃主光 + 鍋爐觀火窗微弱暗紅',
+    atmosphere: '防滑鋼板油跡與冷凝水窪反光，操作錯誤時閥門接口噴白霧並抖紅重置。',
+    propCount: 122,
+    materials: ['M01', 'M03', 'M08', 'M09', 'M10', 'M11', 'M12'],
+    connections: [
+      { targetId: 'Z02', label: '西側入口半開鋼門 → Z02 B1 宿舍走廊', doorType: '半開宿舍鋼門（把手鏽、門縫滲熱氣）', behindSight: 'B1 宿舍走廊冷白燈管' },
+      { targetId: 'Z06', label: '南牆隔熱門（解謎解鎖）→ Z06 維修井', doorType: '雙層石棉隔熱門（紅手輪與鉚釘框）', behindSight: '維修井暖黃工作燈與垂直爬梯' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景鍋爐陣列', description: '站西南角眼高 1.7 m 望向北牆三台鍋爐與紅／黃／綠手輪閥門陣列', position: [-2.55, 1.7, 2.05], target: [0.15, 1.35, -1.55], fov: 72 },
+      { id: 'connection', label: '鏡頭 2・隔熱門特寫', description: '南牆雙層隔熱門、紅色手輪、鉚釘邊框與門前冷凝水窪暖光', position: [0.2, 1.5, 0.2], target: [0.0, 1.25, 2.45], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・閥門與壓力表特寫', description: '西牆紅黃綠三手輪閥門、北牆三只壓力表指針與保溫棉管接頭', position: [-0.7, 1.5, 0.6], target: [-2.8, 1.3, -1.2], fov: 66 },
+    ],
+    wallsSummary: [
+      '西牆：下 1.1m 深灰踢腳混凝土、焊製鋼板操作檯、由左至右紅／黃／綠三隻手輪閥門與褪色配管圖貼紙',
+      '北牆：15cm 主蒸氣管橫貫、三只圓形玻璃壓力表（污痕指針偏紅區）與保溫棉支管吊架',
+      '東牆：三台並列褐紅鏽斑鉚釘鍋爐、觀火黑窗暗紅微光、彎向天花的煙囪管',
+      '南牆：雙層石棉隔熱門、鉚釘框與紅色手輪，門框結露與一地冷凝水窪',
+    ],
+    addedDetails: ['可點擊旋轉的紅／黃／綠手輪閥門互動節點', '即時轉向綠弧與錯誤抖紅噴霧的三只壓力表', '扳手、備用墊圈、防燙手套、水桶、鏽鐵桶與搖晃工作燈', '防滑鋼板地面與導向操作檯的黃色腳印線'],
+    promptCn: '場景「B1 鍋爐配管室（閥門壓力謎題）」：精緻手工低模恐怖場景；機械房 7.0×5.0 公尺、層高 3.0 公尺；東牆三台並列褐紅鏽斑鉚釘鍋爐、觀火窗微紅；西牆鋼板操作檯排紅、黃、綠三隻磨亮輪轂手輪閥門與褪色不可讀配管圖；北牆 15 公分主蒸氣管配三只圓形壓力表；南牆石棉夾層隔熱門與冷凝水窪；防滑鋼板地面油跡與黃色腳印線；唯一 3000K 暖黃垂吊工作燈；依紅→黃→綠順序開啟閥門使三表轉綠解鎖隔熱門；鏡頭東西軸線、16:9、70 度；不可讀文字、無人物。',
+    promptEn: '',
+  },
+  {
+    id: 'Z23',
+    floor: 'B2',
+    floorLabel: 'B2 檔案室（解謎）',
+    name: 'B2 封存卷宗庫（抽屜排列謎題）',
+    role: 'Z08 狹道盡頭隱藏小間，存放第六感封存卷宗與 E1 密碼紙補遺。',
+    dimensions: '5.0 × 4.0 × 2.9 m',
+    fogDensity: 0.048,
+    accentColor: '#a68553',
+    exceptionLight: '單盞冷白 4200K 封閉 T8 燈管為主 + 東牆暗格墨綠微光（解鎖轉暖黃）',
+    atmosphere: '二十四座深褐木抽屜夾出 1m 窄道，銅拉手磨亮、色條標記對應年份順序。',
+    propCount: 118,
+    materials: ['M01', 'M05', 'M08', 'M09', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z08', label: '西側吸音棉木門 → Z08 B2 櫃間狹道', doorType: '貼吸音棉半開木門', behindSight: '檔案櫃陣狹道盡頭冷白微光' },
+      { targetId: 'Z07', label: '攜帶密碼線索返回 → Z07 檔案室主廳（E1 密碼門）', doorType: '檔案室動線返程', behindSight: '東牆六位密碼合金門' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景對稱抽屜牆', description: '站門內 2 m 平視，南北兩排深褐木抽屜與東牆嵌入式暗格形成對稱透視', position: [-1.85, 1.65, 0.0], target: [2.2, 1.25, 0.0], fov: 68 },
+      { id: 'connection', label: '鏡頭 2・木門回望狹道', description: '自卷宗庫內回望西牆吸音棉木門、舊外套與封存圖形標牌', position: [0.6, 1.55, 0.1], target: [-2.45, 1.4, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・色條抽屜與暗格特寫', description: '銅拉手、紅藍黃色條標記、半開卷宗盒與東牆三凹槽鐵皮暗格', position: [0.3, 1.45, 0.55], target: [2.3, 1.35, -0.3], fov: 66 },
+    ],
+    wallsSummary: [
+      '北牆：深褐木質抽屜牆十二座窄抽屜、磨亮銅拉手、紅／藍／黃無字色條標記與受潮起翹牆皮',
+      '南牆：同款十二座抽屜牆，三隻抽屜半開露泛黃卷宗盒與捲起布簾',
+      '東牆：混凝土嵌鐵皮暗格（三枚圓凹槽與銅鎖燈號）、牆腳插座與走線槽',
+      '西牆：吸音棉入口木門、門後舊外套與檔案夾、圖形化封存標牌',
+    ],
+    addedDetails: ['紅／藍／黃三色條可點擊抽出互動抽屜', '東牆三槽鐵皮暗格銅鎖轉暖黃回饋動畫', '獨輪推車、翻倒小板凳、捲尺、舊毛筆硯盒與散落灰塵紙', '邊緣磨捲深色橡膠地墊'],
+    promptCn: '場景「B2 封存卷宗庫（抽屜排列謎題）」：精緻手工低模恐怖場景；無窗小間 5.0×4.0 公尺、層高 2.9 公尺；南北兩排共二十四座深褐木抽屜配磨亮銅拉手與紅、藍、黃色條標記，中央 1 公尺窄走道；東牆嵌入式鐵皮暗格含三枚圓槽；西牆吸音棉木門與圖形封存牌；深色橡膠墊與翻倒小板凳；單盞 4200K 冷白燈管與暗格墨綠輔光；依紅→藍→黃順序抽出卷宗歸槽解鎖第六感卷宗與 E1 密碼；鏡頭 16:9、68 度；不可讀文字、無人物。',
+    promptEn: '',
+  },
+  {
+    id: 'Z24',
+    floor: 'B3',
+    floorLabel: 'B3 監控長廊（解謎）',
+    name: 'B3 配電保險絲室（電路接線謎題）',
+    role: 'Z13 監控中心後側配電室，切斷 Z11 長廊眼球供電（E2）並回收 E5 備份電纜。',
+    dimensions: '5.0 × 3.5 × 2.9 m',
+    fogDensity: 0.048,
+    accentColor: '#9cc4e4',
+    exceptionLight: '天花冷白 4000K 防爆燈為主 + 斷路器回路通電藍白指示燈',
+    atmosphere: '黑鐵配電盤夾出操作窄道，接錯保險絲時冒煙且扳柄彈回。',
+    propCount: 116,
+    materials: ['M01', 'M03', 'M08', 'M09', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z13', label: '西／南側小門 → Z13 B3 監控中心', doorType: '黑鐵隔音後側門', behindSight: '監控中心十二台 CRT 藍白冷光' },
+      { targetId: 'Z11', label: '檢視斷電結果 → Z11 B3 監控長廊（E2 旁路）', doorType: '牆內電纜對應長廊三段燈路', behindSight: '眼球光錐熄滅的長廊暗段' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景三面配電盤', description: '站門口平視，北牆三組半開斷路器盤、南牆保險絲架與中央絕緣墊操作台同框', position: [-1.8, 1.65, 0.15], target: [1.8, 1.35, -0.2], fov: 70 },
+      { id: 'connection', label: '鏡頭 2・回望監控中心門', description: '自配電室回望西側小門、絕緣操作台與備份終端電纜', position: [1.1, 1.55, 0.2], target: [-2.4, 1.4, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・保險絲與斷路器特寫', description: '斷路器紅黑扳柄、玻璃保險絲額定色環與膠布跳線接頭', position: [0.0, 1.5, 0.3], target: [0.0, 1.45, -1.7], fov: 66 },
+    ],
+    wallsSummary: [
+      '北牆：三組黑鐵門半開斷路器盤、紅黑扳柄、斷路器排、跳線鉤與膠布接頭',
+      '南牆：玻璃保險絲架（兩空位夾兩現用保險絲）與不同額定色環備用保險絲箱',
+      '東牆：頂部匯集黑纜束的電纜橋架與模糊不可讀配電迴路圖',
+      '西牆：絕緣墊操作台（鉗子、E5 備份跳線電纜、記錄板）與牆掛手電筒、滅火器',
+    ],
+    addedDetails: ['兩支額定保險絲、跳線鉤與主斷路器四步互動節點', '接錯冒煙＋扳柄彈回物理回饋與藍白通電指示燈', '深灰環氧地坪黃黑警示框、絕緣手套、膠布卷、鐵工具箱與散落螺絲', '可拾取 E5 備份終端電纜支援 Z19 終局追逐'],
+    promptCn: '場景「B3 配電保險絲室（電路接線謎題）」：精緻手工低模恐怖場景；配電室 5.0×3.5 公尺、層高 2.9 公尺；北牆三組半開黑鐵斷路器盤、紅黑扳柄與跳線鉤；南牆保險絲架含兩空位與不同色環備用箱；東牆電纜橋架與模糊迴路圖；西牆絕緣墊操作台與工具箱；深灰環氧地坪黃黑警示框；4000K 冷白防爆燈與藍白回路指示燈；裝妥兩支保險絲與跳線並扳下斷路器即切斷 Z11 眼球光錐；鏡頭 16:9、70 度；不可讀文字、無人物。',
+    promptEn: '',
+  },
+  {
+    id: 'Z25',
+    floor: 'B4',
+    floorLabel: 'B4 試劑倉（解謎）',
+    name: 'B4 動物實驗籠區（氣味迷宮謎題）',
+    role: 'Z15 主倉西北角舊飼養區，氣味分佈支路選擇與遮味劑原料補給支線。',
+    dimensions: '9.0 × 6.0 × 3.2 m',
+    fogDensity: 0.056,
+    accentColor: '#62b89a',
+    exceptionLight: '兩盞冷白防爆燈（一盞間歇閃爍）+ 東牆原料架灰綠輔光',
+    atmosphere: '空鐵籠列與泛黃墊料投下深沉柵影，低霧沿褐黃氣味色帶在地面流動。',
+    propCount: 136,
+    materials: ['M01', 'M02', 'M03', 'M08', 'M09', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z15', label: '西牆推拉門 → Z15 B4 試劑倉主倉', doorType: '不鏽鋼框推拉門（軌道磨亮）', behindSight: '試劑倉貨架與低空遮味霧' },
+      { targetId: 'Z26', label: '攜原料前往調配 → Z26 秤量調劑室', doorType: '經主倉通往配藥調劑線', behindSight: '秤量台與冷白偏綠檯燈' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景籠列三支路', description: '站西牆推拉門內向東望，兩列舊鐵籠夾出三條支路（中路封死）收束至原料架', position: [-3.7, 1.7, 0.2], target: [3.8, 1.2, 0.0], fov: 72 },
+      { id: 'connection', label: '鏡頭 2・原料架鐵網門特寫', description: '東牆鐵網門鎖扣、密封罐與麻袋儲藏架灰綠微光', position: [1.4, 1.5, 0.3], target: [4.3, 1.3, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・籠門插銷與百葉特寫', description: '鏽斑籠架、脫落翹起通風百葉、墊料污痕與除臭香爐', position: [-0.8, 1.35, 0.8], target: [-1.2, 1.25, 2.9], fov: 68 },
+    ],
+    wallsSummary: [
+      '北牆：舊式鏽斑鐵籠組列、插銷籠門與泛黃空墊料槽（無動物屍體）',
+      '南牆：同款鐵籠列與一排局部脫落翹起的通風口百葉',
+      '東牆：鐵網門鎖扣原料儲藏架，滿載密封罐與麻袋',
+      '西牆：不鏽鋼推拉門、除臭劑罐、點香爐、兩台接風管地面霧機與氣味分佈圖',
+    ],
+    addedDetails: ['左支路除臭香爐、右支路霧機與東牆原料鎖扣三步互動節點', '走錯支路霧氣變稠轉褐、正確支路留出貼地清澈通道', '淺灰環氧地坪褐黃氣味色帶、散落墊料、鐵夾、水桶與翻倒飼料盆', '通風主風管與一盞閃爍防爆燈'],
+    promptCn: '場景「B4 動物實驗籠區（氣味迷宮謎題）」：精緻手工低模恐怖場景；舊飼養區 9.0×6.0 公尺、層高 3.2 公尺；南北兩列鏽斑空鐵籠夾出三條支路、中央支路封死；南牆局部翹起通風百葉；東牆鐵網門鎖扣原料儲藏架與密封罐麻袋；西牆推拉門、除臭香爐與兩台地面霧機；淺灰環氧地坪褐黃氣味色帶與低空流動霧氣；冷白防爆燈一盞閃爍、原料架灰綠光；鏡頭 16:9、72 度；不可讀文字、無人物、無動物屍體。',
+    promptEn: '',
+  },
+  {
+    id: 'Z26',
+    floor: 'B4',
+    floorLabel: 'B4 試劑倉（解謎）',
+    name: 'B4 秤量調劑室（配方混合謎題）',
+    role: 'Z16 相鄰祁薰秤量小間，依手記配出高純度遮味劑延長 Z15 霧區時間（E3）。',
+    dimensions: '4.5 × 4.0 × 2.9 m',
+    fogDensity: 0.045,
+    accentColor: '#62b89a',
+    exceptionLight: '通風櫃與檯燈冷白偏綠 4500K 側光，照亮量筒與液面反光',
+    atmosphere: '潔淨白磁磚局部泛黃，量筒刻度與攪拌錐液色隨每次滴定即時變換。',
+    propCount: 120,
+    materials: ['M02', 'M04', 'M05', 'M06', 'M08', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z16', label: '西牆側推拉門 → Z16 B4 配藥間', doorType: '不鏽鋼推拉門', behindSight: '配藥間半開通風櫃與白板' },
+      { targetId: 'Z15', label: '東牆傳遞窗送回成品 → Z15 試劑倉（E3 霧區強化）', doorType: '不鏽鋼雙面傳遞窗', behindSight: '主倉霧機與青白低霧' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景秤量調劑台', description: '站西側門內平視略俯，中央不鏽鋼秤量台、北試劑架、東傳遞窗與南滴定架同框', position: [-1.75, 1.65, 0.35], target: [0.9, 1.1, -0.25], fov: 70 },
+      { id: 'connection', label: '鏡頭 2・傳遞窗望向主倉', description: '東牆不鏽鋼傳遞窗內量筒與窗下滴水洗手槽', position: [-0.2, 1.45, 0.2], target: [2.2, 1.3, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・滴定管與試劑瓶特寫', description: '試劑瓶 A／B 色環、南牆三支滴定管活塞與攪拌錐液面變化', position: [-0.35, 1.45, -0.2], target: [0.35, 1.15, 1.7], fov: 66 },
+    ],
+    wallsSummary: [
+      '北牆：鏽腳積灰試劑架，排滿琥珀玻璃瓶與塑膠瓶（模糊無字標籤）',
+      '東牆：不鏽鋼傳遞窗（內置空量筒）與窗下滴水洗手槽',
+      '南牆：局部泛黃白磁磚、三支滴定管架與玻璃器皿瀝水架',
+      '西牆：不鏽鋼推拉門、黃色圍裙掛鉤與護目鏡',
+    ],
+    addedDetails: ['試劑 A（3 匙）、試劑 B（2 匙）、滴定 C（1 滴）動態變色調配互動節點', '攪拌錐與量筒液位高度即時上升，正確轉淡青綠、錯誤轉混濁褐重置', '中央秤量台分析天平、攤開不可讀筆記本、鉛筆、橡膠塞與散落瓶蓋', '地面黃色警示膠帶秤量框與掃向牆角的碎玻璃'],
+    promptCn: '場景「B4 秤量調劑室（配方混合謎題）」：精緻手工低模恐怖場景；小實驗室 4.5×4.0 公尺、層高 2.9 公尺；中央不鏽鋼秤量台擺分析天平與攪拌錐；北牆試劑架列琥珀瓶；東牆不鏽鋼傳遞窗置量筒與洗手槽；南牆三支滴定管架與瀝水架；淺灰環氧地坪黃警示膠帶圈出秤量區；冷白偏綠 4500K 側光映出液面反光；依 A 三匙、B 兩匙、C 一滴順序調配使液面轉淡綠強化 E3 霧區；鏡頭 16:9、70 度；不可讀文字、無人物。',
+    promptEn: '',
+  },
+  {
+    id: 'Z27',
+    floor: 'B5',
+    floorLabel: 'B5 核心艙（解謎）',
+    name: 'B5 閘門備用機械室（拉桿齒輪謎題）',
+    role: 'Z18 核心艙東側液壓蓄壓室，完成蓄壓可縮短閘門讀條並放寬口僵直容錯（E4）。',
+    dimensions: '6.0 × 4.0 × 3.4 m',
+    fogDensity: 0.056,
+    accentColor: '#ff3b30',
+    exceptionLight: '天花單盞暗紅應急燈低照度主光 + 蓄壓完成時壓力表泛墨綠反光',
+    atmosphere: '裸露鐵齒輪咬合油漬斑駁，斷裂電纜與吊鏈垂墜，無巨口僅存機械低鳴。',
+    propCount: 124,
+    materials: ['M01', 'M03', 'M08', 'M09', 'M10', 'M11', 'M12'],
+    connections: [
+      { targetId: 'Z18', label: '西牆側門 → Z18 B5 核心實驗艙（E4 閘門強化）', doorType: '液壓閘門旁鋼製側門', behindSight: '核心艙暗紅地光與貼地巨口輪廓' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景齒輪與拉桿架', description: '站西側入口平視，北牆三組裸露齒輪、中央蓄壓罐與東牆三根紅柄拉桿對角構圖', position: [-2.4, 1.7, 0.45], target: [2.1, 1.35, -0.35], fov: 70 },
+      { id: 'connection', label: '鏡頭 2・側門回望核心艙', description: '自機械室回望西側門、修護工具箱與門外核心艙暗紅殘光', position: [0.6, 1.55, 0.1], target: [-2.95, 1.4, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・齒輪咬合與刻線特寫', description: '東牆拉桿槽白色刻線、北牆鐵齒輪鏽油咬合與南牆三只蓄壓壓力表', position: [0.4, 1.55, 0.3], target: [2.85, 1.35, -0.4], fov: 66 },
+    ],
+    wallsSummary: [
+      '北牆：三組裸露咬合鐵齒輪組（鏽斑油漬與破損局部護罩）',
+      '南牆：三根連向牆外液壓缸的蓄壓管與三只低位指針壓力表',
+      '東牆：鉚接混凝土的拉桿架，三根黑色紅柄拉桿與槽位白色非文字刻線',
+      '西牆：側門入口、牆角滅火器與修護工具箱',
+    ],
+    addedDetails: ['三根紅柄拉桿互動節點（下位→中位→上位刻線咬合旋轉，錯誤卡死彈回）', '中央重型圓筒液壓蓄壓罐、油壺、散落螺栓、齒輪箱蓋與舊皮帶', '鋼梁、吊掛鏈條與斷裂垂墜電纜', '暗色環氧地坪油跡拖痕與齒輪箱下滴漏油窪'],
+    promptCn: '場景「B5 閘門備用機械室（拉桿齒輪謎題）」：精緻手工低模恐怖場景；機械室 6.0×4.0 公尺、層高 3.4 公尺；北牆三組裸露咬合鐵齒輪帶鏽斑油漬；南牆三根蓄壓管與三只壓力表；東牆拉桿架三根黑桿紅握把與白色槽位刻線；中央蓄壓罐；天花鋼梁吊鏈與單盞暗紅應急燈；依序拉動三根拉桿對齊刻線使齒輪聯動蓄壓、壓力表轉墨綠強化 E4 核心艙閘門；鏡頭 16:9、70 度；不可讀文字、無人物、無血腥。',
+    promptEn: '',
+  },
+  {
+    id: 'Z28',
+    floor: 'B0',
+    floorLabel: 'B0 門廳（隱藏解謎）',
+    name: 'B0 櫃台後夾層（徽章順序謎題）',
+    role: 'Z04 接待櫃台後方活動木板夾層，藏有舊通行證與本體計畫早期手稿。',
+    dimensions: '3.5 × 2.5 × 2.6 m',
+    fogDensity: 0.045,
+    accentColor: '#d4b072',
+    exceptionLight: '2700K 暖黃小壁燈為唯一主光 + 暗格方向冷灰輔光，微塵在光束中浮動',
+    atmosphere: '靜謐狹小的木地板暗室，軟木牆三張模糊剪影照對應三枚磨亮徽章凹槽。',
+    propCount: 102,
+    materials: ['M01', 'M05', 'M08', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z04', label: '活動木板門 → Z04 B0 地面門廳', doorType: '布簾後活動木板門（門框磨損）', behindSight: '門廳濁白玻璃磚灰光與接待櫃台' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景留言牆與凹槽', description: '站夾層入口平視，軟木留言牆、三張不可辨剪影照與三枚徽章凹槽居中', position: [-1.35, 1.38, 0.2], target: [1.3, 1.28, -0.35], fov: 64 },
+      { id: 'connection', label: '鏡頭 2・木板縫回望門廳', description: '從夾層回望活動木板門、舊布簾與門縫外門廳冷灰光', position: [0.55, 1.35, 0.0], target: [-1.72, 1.25, 0.0], fov: 64 },
+      { id: 'wall', label: '鏡頭 3・銅鎖暗格特寫', description: '對側潮痕混凝土牆嵌入式銅鎖暗格、側牆層架證件套與徽章盒', position: [0.0, 1.3, -0.3], target: [1.65, 1.25, 0.1], fov: 62 },
+    ],
+    wallsSummary: [
+      '北側留言牆：舊軟木面、由左至右三張不可辨剪影照片與下方三枚磨亮圓形凹槽',
+      '南側層架牆：三座木層架擺舊證件套、銅徽章盒與繩捆筆記本',
+      '西側入口牆：活動木板門與門後舊布簾、磨損木框',
+      '東側對側牆：潮痕混凝土嵌入式暗格與銅鎖扣、牆腳灰團與落葉',
+    ],
+    addedDetails: ['左／中／右三枚銅徽章依剪影順序壓入凹槽互動節點', '正確嵌入後銅鎖旋轉、暗格彈開一縫並解鎖早期本體計畫手稿', '舊木地板散落繩捆紙頁、乾涸花瓣、舊鑰匙與棉塵布', '單盞 2700K 暖黃壁燈與浮動微塵束'],
+    promptCn: '場景「B0 櫃台後夾層（徽章順序謎題）」：精緻手工低模恐怖場景；狹長夾層 3.5×2.5 公尺、層高 2.6 公尺；軟木留言牆三張由左至右褪色不可辨剪影照與下方三枚磨亮圓凹槽；側牆三座木層架擺舊證件套、銅徽章盒與繩捆筆記本；入口活動木板門與舊布簾；對側潮痕混凝土牆嵌銅鎖暗格；舊木地板散落紙頁與落葉；單盞 2700K 暖黃小壁燈；依照片左至右壓入三枚徽章開啟暗格；鏡頭 16:9、64 度；不可讀文字、無人物。',
+    promptEn: '',
+  },
+  {
+    id: 'Z29',
+    floor: 'LOOP5',
+    floorLabel: '五週目・真結局前置',
+    name: '記憶雕像室（四感官觸碰順序謎題）',
+    role: '鏡廊盡頭抉擇前置室，依「聽→看→聞→觸」順序喚醒四座守護者石雕。',
+    dimensions: '8.0 × 6.0 × 3.6 m',
+    fogDensity: 0.045,
+    accentColor: '#d9ccb2',
+    exceptionLight: '初始全暗僅四座基座冷灰環光，正確觸碰逐座泛白暖光與環狀頂燈點亮',
+    atmosphere: '黑大理石白紋如水面映出四座 2.5m 風化石雕對稱倒影，靜謐壓迫。',
+    propCount: 112,
+    materials: ['M01', 'M06', 'M08', 'M09', 'M12'],
+    connections: [
+      { targetId: 'Z21', label: '入口鏡面門框 → Z21 鏡之迴廊', doorType: '鏡面門框（映灰白無五官剪影）', behindSight: '無限延伸的鏡之迴廊頂燈' },
+      { targetId: 'Z20', label: '盡頭雙開抉擇門（四像全亮開啟）→ Z20 終局房・改', doorType: '雙開石紋門（向上箭頭／停止橫線）', behindSight: '八角終局房中央石台單束白頂光' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景中軸對稱', description: '站西側中軸入口向東望，四座 2.5 m 石雕對稱分列黑大理石走廊直指盡頭雙開門', position: [-3.35, 1.75, 0.0], target: [3.5, 1.45, 0.0], fov: 66 },
+      { id: 'connection', label: '鏡頭 2・雙開門與雕像仰視', description: '沿中軸仰視東側雙開抉擇門（向上箭頭／停止橫線）與兩側點亮石雕', position: [-0.8, 1.45, 0.0], target: [3.85, 1.55, 0.0], fov: 66 },
+      { id: 'wall', label: '鏡頭 3・基座按壓盤特寫', description: '風化石雕幾何塊面、基座按壓盤、感官迴路浮雕牆與牆腳矮燈槽', position: [-0.8, 1.25, 0.9], target: [-2.3, 1.05, 0.4], fov: 64 },
+    ],
+    wallsSummary: [
+      '東西兩側牆：深色石牆刻四種感官迴路幾何浮雕線條與牆腳矮燈槽',
+      '北側盡頭牆：雙開門（左扇向上箭頭、右扇停止橫線，純圖形無文字）與門前磨亮圓區',
+      '南側入口牆：鏡面門框，僅映灰白無五官人影剪影',
+      '中央與四角：圓形石台、黑大理石白紋水面反光地面與四座 2.5m 感官石雕基座按壓盤',
+    ],
+    addedDetails: ['耳／眼／鼻／口四座 2.5m 石雕基座按壓盤互動節點', '依序點亮浮現「聽護／看守／留霧／留縫」記憶片段與環狀頂燈，錯誤全滅重置', '四像全亮後盡頭雙開門緩緩向外敞開通往真結局', '牆腳彩蛋遺落耳塞與地面細刮痕'],
+    promptCn: '場景「五週目・記憶雕像室（四感官觸碰順序謎題）」：精緻手工低模恐怖場景；儀式空間 8.0×6.0 公尺、層高 3.6 公尺；兩側並立耳、眼、鼻、口四座 2.5 公尺風化抽象幾何石雕與基座按壓盤，中央圓形石台；深色浮雕側牆與牆腳矮燈槽；盡頭雙開門刻向上箭頭與停止橫線；黑大理石白紋地面對稱反光如水面；天花環狀頂燈逐盞點亮；依耳→眼→鼻→口順序觸碰逐座泛白暖光並開啟雙開門；鏡頭 16:9、64 度；不露五官、不可讀文字。',
+    promptEn: '',
+  },
+  {
+    id: 'Z30',
+    floor: 'B0',
+    floorLabel: 'B0 門廳走廊',
+    name: 'B0 保安值班室',
+    role: 'B0 門廳北側獨立保安值班室；保留完整 RoomShell / Furniture / Props / Fixtures / Lights 分層獨立網格結構。',
+    dimensions: '3.5 × 3.0 × 2.7 m',
+    fogDensity: 0.056,
+    accentColor: '#7a95a3',
+    exceptionLight: '值班桌上方單支 4200K 冷白 T8 燈管 + 監控螢幕微弱藍白溢光',
+    atmosphere: '低飽和橄欖灰混凝土設施，四角深影與貼地薄霧。',
+    propCount: 32,
+    materials: ['M01', 'M03', 'M08', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z04', label: '南牆鋼門 → Z04 B0 地面門廳', doorType: '0.95×2.1 m 鋼門（黃銅把手）', behindSight: '門廳冷白應急燈與花崗岩碑' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景', description: '站南門內側眼高 1.7 m 望向值班桌、十二螢幕監控牆與東牆鑰匙櫃', position: [-0.35, 1.7, 0.92], target: [0.05, 1.25, -1.25], fov: 72 },
+      { id: 'connection', label: '鏡頭 2・南門與東牆', description: '望向南牆黃銅把手鋼門、東牆鑰匙箱、警棍架與地面手電筒', position: [-1.1, 1.55, -0.45], target: [0.95, 1.05, 0.72], fov: 70 },
+      { id: 'wall', label: '鏡頭 3・值班桌特寫', description: '近看值班桌登記簿、雙旋鈕桌機、錫杯與十二台獨立監控螢幕外殼', position: [0.85, 1.38, -0.15], target: [-0.35, 1.15, -1.25], fov: 66 },
+    ],
+    wallsSummary: [
+      '北牆：上粗糙混凝土、下 1.1 m 低飽和橄欖灰防踢漆帶、黑鋼監控牆架與 12 台獨立監控螢幕、圓形掛鐘',
+      '東牆：壁掛鋼製鑰匙櫃（內附黃銅小掛鉤）、0.6 m 鋼製警棍架與懸掛木質警棍、下方地面掉落手電筒',
+      '南牆：0.95×2.1 m 鋼門與黃銅把手，直連 Z04 門廳',
+      '西牆：混凝土＋防踢漆帶與牆腳黑色電纜導管槽',
+    ],
+    addedDetails: [
+      '1.6×0.75×0.75 m 深灰鋼製值班桌（四方形鋼腳＋0.04 m 桌面）與旁側摺疊椅',
+      '12 台各自獨立命名之 0.35×0.25×0.08 m 監控螢幕（monitor_01–monitor_12）',
+      '桌上合起登記簿、雙旋鈕桌面無線電、錫製馬克杯與地上掉落手電筒',
+      '支援標準五層結構（RoomShell / Furniture / Props / Fixtures / Lights）匯出 GLB',
+    ],
+    promptCn: '場景「Z30・B0 保安值班室」：低模生存恐怖設施獨立 3D 場景，地板 3.5×3.0 公尺、層高 2.7 公尺、牆厚 0.1 公尺，南牆設 0.95×2.1 公尺黃銅把手鋼門；牆面上段粗糙混凝土、下段 1.1 公尺橄欖灰防踢漆帶；北牆黑鋼架掛 12 台獨立監控螢幕與圓形掛鐘，下方擺設 1.6×0.75×0.75 公尺深灰鋼製值班桌與摺疊椅，桌上放登記簿、雙旋鈕無線電與錫杯；東牆設壁掛鋼製鑰匙櫃（附黃銅掛鉤）與警棍架，地面掉落手電筒；西牆腳設電纜線槽；桌上方單支 4200K 冷白 T8 燈管與微弱藍白螢幕溢光、四角壓暗與貼地薄霧；無文字、無人物、無血腥、無霓虹。',
+    promptEn: '',
+  },
+  {
+    id: 'Z31',
+    floor: 'B0',
+    floorLabel: 'B0 門廳走廊',
+    name: 'B0 信箱與公告走廊',
+    role: '自 Z05 燈廊延伸的 12 公尺封閉式信箱與公告窄廊，雙排 24 格獨立信箱門與軟木公告板。',
+    dimensions: '12.0 × 2.0 × 2.7 m',
+    fogDensity: 0.052,
+    accentColor: '#8d968f',
+    exceptionLight: '走廊中段單支冷白 T8 燈管，遠端封閉牆暗沉與貼地薄霧',
+    atmosphere: '低飽和橄欖灰混凝土窄廊，散落信件與長條陰影。',
+    propCount: 44,
+    materials: ['M01', 'M03', 'M05', 'M08', 'M12'],
+    connections: [
+      { targetId: 'Z05', label: '西端鋼門 → Z05 B0 迎賓走廊（燈廊）', doorType: '0.95×2.1 m 鋼門（黃銅把手）', behindSight: '燈廊深綠水磨石與暖白吊燈' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景', description: '站西端入口內側眼高 1.7 m 沿 12 m 走廊向東端封閉牆望去', position: [-5.15, 1.7, 0.0], target: [4.8, 1.38, 0.0], fov: 68 },
+      { id: 'connection', label: '鏡頭 2・西門與傘桶', description: '回望西端入口鋼門、門旁雨傘桶、摺疊傘與散落信件', position: [-2.65, 1.55, 0.15], target: [-5.95, 1.15, -0.2], fov: 70 },
+      { id: 'wall', label: '鏡頭 3・信箱組與公告欄', description: '近距檢視 12 格黃銅旋鈕鋼製信箱組、軟木公告欄與木質長凳信封疊', position: [-0.85, 1.45, 0.35], target: [0.95, 1.2, -0.95], fov: 68 },
+    ],
+    wallsSummary: [
+      '北牆：混凝土下防踢漆帶、2.0×0.18×1.6 m 鋼製信箱組（12 扇黃銅旋鈕小門）與 1.8×1.2 m 軟木公告板',
+      '南牆：對應鋼製信箱組、1.8×1.2 m 軟木公告板、1.6×0.35×0.45 m 木質長凳與信封疊',
+      '西端牆：連接 Z05 燈廊之鋼門與門側圓筒雨傘桶（內倚摺疊傘）',
+      '東端牆：完全封閉混凝土端牆，光線壓暗沒入薄霧',
+    ],
+    addedDetails: [
+      '南北兩組鋼製信箱共 24 扇獨立可選小門（mailbox_door_01–mailbox_24）',
+      '兩面軟木公告板釘附模糊無字公告紙片（notice_paper_01–notice_paper_16）',
+      '地面散落 10 張信件、長凳信封疊、雨傘桶與傾斜摺疊傘',
+      '天花整排 T8 燈座（僅中段冷白亮起）與牆面導管',
+    ],
+    promptCn: '場景「Z31・B0 信箱與公告走廊」：低模生存恐怖設施 12.0×2.0×2.7 公尺窄長走廊，西端鋼門連接燈廊、東端實牆封閉；混凝土與下段橄欖灰防踢漆帶；南北牆設 2.0×0.18×1.6 公尺鋼製信箱組（各 12 扇 0.16×0.20 公尺黃銅旋鈕小門）及 1.8×1.2 公尺軟木公告欄（釘附無字紙片）；南牆置 1.6×0.35×0.45 公尺木凳與信封疊；門側置圓筒傘桶與摺疊傘；地面散落信件；天花整排 T8 燈具僅中段一支冷白亮起、遠端陰暗並帶薄地霧；無可讀文字、無人物、無血腥。',
+    promptEn: '',
+  },
+  {
+    id: 'Z32',
+    floor: 'B1',
+    floorLabel: 'B1 住宿區',
+    name: 'B1 共用淋浴與盥洗室',
+    role: 'B1 宿舍走廊南側共用浴室與盥洗室；下段 1.6 m 白磁磚帶深色勾縫與霉斑，東側三間淋浴、西側三座立柱洗手台。',
+    dimensions: '6.0 × 3.5 × 2.7 m',
+    fogDensity: 0.05,
+    accentColor: '#8ba1a6',
+    exceptionLight: '盥洗區上方冷白防水 T8 燈管 + 淋浴隔間深暗陰影與濕地反光',
+    atmosphere: '潮濕磁磚、泛黃邊緣與霉斑、霧面長鏡與低矮水霧。',
+    propCount: 38,
+    materials: ['M01', 'M02', 'M03', 'M06', 'M08', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z02', label: '南牆鋼門 → Z02 B1 住宿區走廊', doorType: '0.95×2.1 m 鋼門（黃銅把手）', behindSight: 'B1 宿舍走廊墨綠牆裙與冷白燈光' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景', description: '站南側入口內眼高 1.7 m 同時收納西側三座洗手台長鏡與東側三間半高淋浴隔間', position: [-0.25, 1.7, 1.38], target: [0.05, 1.18, -1.65], fov: 74 },
+      { id: 'connection', label: '鏡頭 2・淋浴隔間特寫', description: '望向東側三座 0.9 m 半高磁磚隔牆、鍍鉻花灑與其中一幅拉開的浴簾', position: [-0.85, 1.55, 0.45], target: [2.35, 1.25, -0.35], fov: 70 },
+      { id: 'wall', label: '鏡頭 3・洗手台與長鏡', description: '近看西牆三座陶瓷立柱洗手台、水龍頭、1.8×0.6 m 霧面長鏡與角落拖把水桶', position: [0.65, 1.52, 0.2], target: [-2.65, 1.18, -0.55], fov: 68 },
+    ],
+    wallsSummary: [
+      '四面牆：下 1.6 m 白磁磚（深色勾縫、泛黃水垢邊緣與低飽和霉斑貼花）、上粗糙混凝土',
+      '東側：三座 0.9 m 半高磁磚淋浴隔間（每格 0.9×0.9 m）、鍍鉻花灑臂與三幅浴簾（中格拉開）',
+      '西牆：三座 0.5×0.45 m 陶瓷立柱洗手台（高 0.75 m）、水龍頭與上方 1.8×0.6 m 霧面暗沉長鏡',
+      '北牆腳：內凹窄型排水溝槽、西北角靠牆木柄拖把與鍍鋅提水桶',
+    ],
+    addedDetails: [
+      '東側三格淋浴間含獨立鍍鉻花灑（shower_head_01–03）與浴簾（shower_curtain_02 呈拉開褶皺態）',
+      '西牆三座陶瓷立柱洗手台（washbasin_01–03）與 1.8×0.6 m 暗沉霧面長鏡（long_mirror_01）',
+      '北牆腳內凹排水溝（drain_channel_01）、1.3 m 木柄拖把（mop_01）與鍍鋅水桶（bucket_01）',
+      '兩處濕滑積水反光與低層水霧，支援標準五層結構匯出 GLB',
+    ],
+    promptCn: '場景「Z32・B1 共用淋浴與盥洗室」：低模生存恐怖設施 6.0×3.5×2.7 公尺共用浴室，南牆設鋼門；四牆下段 1.6 公尺白磁磚配深色勾縫、泛黃水垢與霉斑貼花，上段粗糙混凝土；東側三座半高磁磚隔間構成三個 0.9×0.9 公尺淋浴間，各配鍍鉻花灑與垂地浴簾（其中一幅拉開）；西牆排列三座 0.5×0.45 公尺陶瓷立柱洗手台（高 0.75 公尺）與水龍頭，上方掛 1.8×0.6 公尺霧面暗沉長鏡；北牆腳設內凹排水槽；角落倚靠 1.3 公尺木柄拖把與鍍鋅水桶；冷白頂光與低矮水霧；無文字、無人物、無血腥。',
+    promptEn: '',
+  },
+  {
+    id: 'Z35',
+    floor: 'B2',
+    floorLabel: 'B2 監聽區',
+    name: 'B2 磁帶存放庫',
+    role: '監聽室旁的窄長磁帶檔案室；南北兩排鋼製書架與中央修復磁帶機，架上滿放褐、灰、橄欖色條紋盤式磁帶盒。',
+    dimensions: '5.0 × 4.0 × 2.9 m',
+    fogDensity: 0.05,
+    accentColor: '#8a7a5a',
+    exceptionLight: '工作台上方 2700K 琥珀色工作燈，書架方向一片暗沉墨綠弱補光',
+    atmosphere: '低飽和褐灰檔案室，走道之間薄霧與燈束飄塵。',
+    propCount: 30,
+    materials: ['M01', 'M03', 'M05', 'M08', 'M12'],
+    connections: [
+      { targetId: 'Z09', label: '西牆混凝土門（附小觀察槽）→ Z09 B2 監聽室', doorType: '混凝土門（小觀察槽）', behindSight: '監聽室磁帶機綠光與吸音棉牆' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景書架與工作台', description: '站南側入口內眼高 1.7 m 望向兩排書架之間的中央修復磁帶機', position: [-0.4, 1.7, 1.4], target: [0.0, 1.3, -1.4], fov: 68 },
+      { id: 'connection', label: '鏡頭 2・西門觀察槽', description: '望向牆上附小觀察槽的混凝土門與東牆嵌入窄身暗櫃', position: [-1.6, 1.6, 0.6], target: [-2.3, 1.2, 0.0], fov: 70 },
+      { id: 'wall', label: '鏡頭 3・工作台磁帶機特寫', description: '近看修復磁帶機、掛在桌沿的耳機、鬆脫磁帶盤與記事本', position: [1.4, 1.5, 0.8], target: [0.0, 1.1, -0.6], fov: 66 },
+    ],
+    wallsSummary: [
+      '南北牆：兩排深色鋼製書架，架上滿放褐、灰、橄欖色條紋盤式磁帶盒，盒面無字',
+      '中央：兩排之間工作台置修復磁帶機、一卷磁帶、桌沿耳機、抹布與標籤盒',
+      '西牆：混凝土門附小觀察槽；東牆書架間嵌入窄身暗櫃',
+      '天花：保溫管路與一支懸掛 2700K 琥珀色工作燈；地面深色橡膠地墊邊緣捲翹',
+    ],
+    addedDetails: [
+      '工作台散落鬆脫磁帶盤與記事本',
+      '書架間走道薄霧，琥珀燈束裡可見浮塵',
+      '支援標準五層結構（RoomShell / Furniture / Props / Fixtures / Lights）匯出 GLB',
+    ],
+    promptCn: '場景「Z35・磁帶存放庫」：低模生存恐怖設施 5.0×4.0×2.9 公尺窄長檔案室，位於監聽套房旁；南北牆兩排深色鋼製書架，架上滿放褐、灰、橄欖色條紋盤式磁帶盒，盒面無字；兩排之間中央工作台上有修復用磁帶機、一卷磁帶、掛在桌沿的耳機、抹布與標籤盒；西牆混凝土門附小觀察槽；東牆書架間嵌入窄身暗櫃；深色橡膠地墊邊緣捲翹，工作台上散落鬆脫磁帶盤與記事本；天花設保溫管路與一支懸掛 2700K 琥珀色工作燈；琥珀桌燈為主光、書架方向一片暗沉墨綠弱補光，走道之間薄霧、燈束裡飄塵；無可讀文字、無人物、無血腥、無霓虹。',
+    promptEn: '',
+  },
+  {
+    id: 'Z38',
+    floor: 'B3',
+    floorLabel: 'B3 監控區',
+    name: 'B3 監視器機房',
+    role: '監控中心後方的錄影機房；十二台小螢幕顯示牆、VTR 機櫃、值班床與散落磁帶盤。',
+    dimensions: '5.0 × 4.5 × 2.9 m',
+    fogDensity: 0.05,
+    accentColor: '#7a95a3',
+    exceptionLight: '桌面 4000K 燈＋螢幕藍白弱補光，機櫃紅綠訊號燈作小點綴',
+    atmosphere: '暗沉機房，機櫃之間深影與地面中層薄霧。',
+    propCount: 34,
+    materials: ['M01', 'M03', 'M04', 'M08', 'M12'],
+    connections: [
+      { targetId: 'Z13', label: '西牆半開鋼門 → Z13 B3 監控中心', doorType: '半開鋼門（電纜線槽）', behindSight: '監控中心十二台 CRT 電視牆與藍白光' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景螢幕牆', description: '站入口內眼高 1.7 m 望向北牆十二台小螢幕組成的顯示牆', position: [0.3, 1.7, 1.5], target: [0.0, 1.3, -1.6], fov: 70 },
+      { id: 'connection', label: '鏡頭 2・西門與滅火器', description: '望向通往監控中心的半開鋼門、牆上電纜線槽與滅火器', position: [-1.6, 1.6, 0.7], target: [-2.3, 1.2, 0.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・VTR 機櫃與值班床', description: '近看南牆 VTR 機櫃紅綠訊號燈柱、東牆值班床與床邊桌耳機', position: [1.5, 1.5, 0.9], target: [0.6, 1.2, -1.4], fov: 68 },
+    ],
+    wallsSummary: [
+      '北牆：十二台小螢幕黑鋼框顯示牆，部分雪花雜訊、少數保留昏暗走廊靜態畫面',
+      '南牆：一排 VTR 機櫃與磁帶機，紅綠訊號燈柱閃爍，電纜束沿上方線槽鋪設',
+      '東牆：值班床（灰色摺疊毛毯、枕頭）、記錄板與床邊桌耳機；西牆半開鋼門、線槽與牆上滅火器',
+      '地面：深色環氧地坪，工作台周圍黑黃警示框，散落磁帶盤與螺絲；天花電纜導管、冷色頂燈與空調出風口',
+    ],
+    addedDetails: [
+      '螢幕藍白為弱補光，機櫃訊號燈作小點綴',
+      '機櫃之間深影，地面中層薄霧',
+      '支援標準五層結構匯出 GLB',
+    ],
+    promptCn: '場景「Z38・監視器機房」：低模生存恐怖設施 5.0×4.5×2.9 公尺機房，位於監視中心後方；北牆十二台小螢幕組成顯示牆（黑鋼框），部分雪花雜訊、少數保留昏暗走廊靜態畫面，藍白光灑向下方工作台；南牆一排 VTR 機櫃與磁帶機，紅綠訊號燈柱閃爍，電纜束沿上方線槽鋪設；東牆值班床（灰色摺疊毛毯、枕頭）、記錄板與床邊桌耳機；西牆半開鋼門通往監視中心，設電纜線槽與牆上滅火器；深色環氧地坪，工作台周圍劃黑黃警示框，散落磁帶盤與螺絲；天花電纜導管、一支昏暗冷色頂燈與空調出風口；螢幕藍白為弱補光、桌上 4000K 燈、機櫃訊號燈為小點綴，地面中層薄霧、機櫃間深影；無可讀文字、無人物、無血腥、無霓虹。',
+    promptEn: '',
+  },
+  {
+    id: 'Z40',
+    floor: 'B4',
+    floorLabel: 'B4 試劑翼',
+    name: 'B4 標本處理室',
+    role: '廢棄試劑翼的標本處理台；玻璃門標本櫃、中央不鏽鋼處理台與推車密封罐。',
+    dimensions: '4.5 × 4.0 × 2.9 m',
+    fogDensity: 0.045,
+    accentColor: '#8ba18f',
+    exceptionLight: '4500K 偏綠排罩燈，液體表面側弱反射',
+    atmosphere: '潮濕磁磚與暗沉標本櫃，空氣中極薄霧氣。',
+    propCount: 28,
+    materials: ['M02', 'M03', 'M04', 'M06', 'M10', 'M12'],
+    connections: [
+      { targetId: 'Z15', label: '南牆鋼製入口門 → Z15 B4 試劑儲存倉', doorType: '鋼製入口門（磁磚裙帶化學漬）', behindSight: '試劑倉貨架與遮味白霧' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景處理台', description: '站入口內眼高 1.7 m 望向中央不鏽鋼處理台與東牆標本櫃', position: [0.0, 1.7, 1.2], target: [0.0, 1.2, -0.8], fov: 70 },
+      { id: 'connection', label: '鏡頭 2・南門與水槽', description: '望向鋼製入口門、北牆滴水龍頭水槽與玻璃器皿晾架', position: [-1.4, 1.6, 1.5], target: [0.0, 1.1, 2.0], fov: 68 },
+      { id: 'wall', label: '鏡頭 3・標本櫃與推車', description: '近看玻璃門標本櫃密封罐、西牆推車與模糊不可讀工具架', position: [1.5, 1.5, 0.6], target: [2.0, 1.2, -0.4], fov: 66 },
+    ],
+    wallsSummary: [
+      '東牆：一排玻璃門標本櫃，內放密封罐、罐中僅見低飽和輪廓、無細節',
+      '中央：不鏽鋼處理台置分析盤、刷子、鉤上乳膠手套、記錄板與攪拌容器',
+      '西牆：推車載密封罐與標註工具架（標籤模糊不可讀）；南牆鋼製入口門，磁磚裙帶泛黃化學漬',
+      '北牆：水槽滴水龍頭與玻璃器皿晾架；淺灰環氧地坪，台面周圍化學潑漬變深',
+    ],
+    addedDetails: [
+      '櫃旁翻倒一罐，門上掛磨舊圍裙',
+      '天花排煙罩管路、偏綠 4500K 排罩燈與抽風機',
+      '支援標準五層結構匯出 GLB',
+    ],
+    promptCn: '場景「Z40・標本處理室」：低模生存恐怖設施 4.5×4.0×2.9 公尺，位於廢棄試劑區翼樓；東牆一排玻璃門標本櫃，內放密封罐、罐中僅見低飽和輪廓、無細節；中央不鏽鋼處理台置分析盤、刷子、鉤上掛乳膠手套、記錄板與攪拌容器；西牆推車載密封罐與標註工具架（標籤模糊不可讀）；南牆鋼製入口門，磁磚裙帶泛黃化學漬；北牆水槽滴水龍頭與玻璃器皿晾架；淺灰環氧地坪，台面周圍化學潑漬變深，櫃旁翻倒一罐，門上掛磨舊圍裙；天花設排煙罩管路、一支 4500K 偏綠排罩燈與抽風機；偏綠排罩燈為主光、液體表面側弱反射，極薄霧、潮濕磁磚牆沒入陰影；無可讀文字、無人物、無血腥、無內臟、無霓虹。',
+    promptEn: '',
+  },
+  {
+    id: 'Z43',
+    floor: 'B5',
+    floorLabel: 'B5 核心區',
+    name: 'B5 單向玻璃觀察廊',
+    role: '環繞核心室的弧形單向玻璃觀察走廊；玻璃後方僅有不可辨暗色空間，並將室內倒影回映給觀看者。',
+    dimensions: '3.0 × 8.0 × 3.4 m',
+    fogDensity: 0.05,
+    accentColor: '#9aa3a8',
+    exceptionLight: '沿廊內凹壁槽燈昏暗，玻璃後方幾乎全黑',
+    atmosphere: '長廊倒影與扶手長影，薄霧貼地飄動。',
+    propCount: 22,
+    materials: ['M01', 'M04', 'M06', 'M11', 'M12'],
+    connections: [
+      { targetId: 'Z18', label: '北端半開鋼門 → Z18 B5 核心實驗艙前廳', doorType: '半開鋼門（核心室前廳）', behindSight: '核心實驗艙昏暗生物質塗層與殘損操作台' },
+    ],
+    cameras: [
+      { id: 'main', label: '鏡頭 1・主景長廊', description: '站南端凹室內眼高 1.7 m 沿 8 m 長廊望向北端單向玻璃與鋼門', position: [0.0, 1.7, 2.6], target: [0.0, 1.3, -2.6], fov: 68 },
+      { id: 'connection', label: '鏡頭 2・北端鋼門', description: '望向通往核心室前廳的半開鋼門與一端拉攏的厚布簾', position: [0.6, 1.6, -2.6], target: [0.0, 1.2, -3.6], fov: 70 },
+      { id: 'wall', label: '鏡頭 3・單向玻璃倒影', description: '近看深色霧面單向玻璃回映的觀察椅、扶手欄杆記錄板與灰白複本倒影', position: [-0.9, 1.5, 0.4], target: [-1.5, 1.2, -0.6], fov: 66 },
+    ],
+    wallsSummary: [
+      '西牆：連續深色霧面單向玻璃，玻璃後方僅有不可辨暗色空間，回映觀察椅、欄杆記錄板與厚布簾',
+      '東牆：深色混凝土內凹壁燈槽，鋼製扶手沿弧延伸，牆上小記錄板僅有圖形記號、無文字',
+      '北端：半開鋼門通往核心室前廳；南端：布簾凹室',
+      '地面：深色拋光石材隱約反射壁燈，扶手沿線磨痕；天花一圈內凹昏暗燈與電纜導管',
+    ],
+    addedDetails: [
+      '玻璃倒影為房間灰白複本，玻璃後幾乎全黑',
+      '扶手下方長影，薄霧貼地飄動',
+      '支援標準五層結構匯出 GLB',
+    ],
+    promptCn: '場景「Z43・單向玻璃觀察廊」：低模生存恐怖設施 8.0×3.0×3.4 公尺弧形觀察走廊，環繞核心室；西牆連續深色霧面單向玻璃，玻璃後方僅有不可辨暗色空間，玻璃將走廊室內倒影回映給觀看者：觀察椅、扶手欄杆上的記錄板、一端拉攏的厚布簾；東牆深色混凝土內凹壁燈槽，鋼製扶手沿弧延伸，牆上小記錄板僅有圖形記號、無文字；北端半開鋼門通往核心室前廳，南端布簾凹室；深色拋光石材地面隱約反射壁燈，扶手沿線有磨痕；天花一圈內凹昏暗燈與電纜導管；沿廊壁槽燈昏暗，玻璃倒影為房間灰白複本，玻璃後幾乎全黑，薄霧貼地飄動，扶手下方長影；無可讀文字、無人物、無血腥、無霓虹。',
+    promptEn: '',
+  },
 ];
+
+// Hydrate complete English Prompt Bundle v2.0 + Z22–Z32 onto all 12 material cards and 33 zones
+MATERIAL_CARDS.forEach((card) => {
+  card.promptEn = MATERIAL_PROMPTS_EN[card.id];
+});
+
+ZONES.forEach((z) => {
+  z.promptEn = ZONE_PROMPTS_EN[z.id];
+});
 
 export const ZONE_MAP: Record<ZoneId, ZoneSpec> = Object.fromEntries(
   ZONES.map((z) => [z.id, z]),
@@ -977,23 +1546,38 @@ export const MAIN_ROUTE_ORDER: ZoneId[] = [
   'Z00',
   'Z01',
   'Z02',
+  'Z32',
+  'Z22',
   'Z03',
   'Z04',
+  'Z30',
+  'Z28',
   'Z05',
+  'Z31',
   'Z06',
   'Z07',
   'Z08',
+  'Z23',
   'Z09',
+  'Z35',
   'Z10',
   'Z11',
   'Z12',
   'Z13',
+  'Z38',
+  'Z24',
   'Z14',
   'Z15',
+  'Z40',
+  'Z25',
   'Z16',
+  'Z26',
   'Z17',
   'Z18',
+  'Z43',
+  'Z27',
   'Z19',
   'Z20',
   'Z21',
+  'Z29',
 ];

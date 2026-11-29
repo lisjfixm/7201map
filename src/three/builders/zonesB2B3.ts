@@ -38,11 +38,13 @@ export function buildZ07(mats: LabMaterialLibrary): BuiltZoneResult {
     }),
   );
 
-  // 12 steel 15-drawer archive cabinets in 4x3 array
+  // 12 steel 15-drawer archive cabinets in 4x3 array (both closed & open dual-model variants)
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 4; col++) {
+      const idx = row * 4 + col;
       const cab = createArchiveCabinet(mats, {
-        pulledDrawer: row === 1 && col === 2 ? 7 : row === 0 && col === 1 ? 4 : undefined,
+        initialOpen: (row === 2 && col === 1) || (row === 1 && col === 2),
+        seed: 700 + idx * 13,
       });
       cab.position.set(-5.2 + col * 2.55, 0, -4.2 + row * 3.1);
       group.add(cab);
@@ -179,9 +181,12 @@ export function buildZ08(mats: LabMaterialLibrary): BuiltZoneResult {
     }),
   );
 
-  // Left row of archive cabinets (some drawers pulled out spilling papers)
+  // Left row of archive cabinets (dual closed/open models with collision boxes)
   for (let i = 0; i < 6; i++) {
-    const cab = createArchiveCabinet(mats, { pulledDrawer: i === 2 ? 6 : i === 4 ? 10 : undefined });
+    const cab = createArchiveCabinet(mats, {
+      initialOpen: i === 2,
+      seed: 800 + i * 17,
+    });
     cab.rotation.y = Math.PI / 2;
     cab.position.set(-0.92, 0, -3.2 + i * 1.28);
     group.add(cab);
@@ -195,7 +200,10 @@ export function buildZ08(mats: LabMaterialLibrary): BuiltZoneResult {
       locker.position.set(0.88, 0, -3.2 + i * 1.28);
       group.add(locker);
     } else {
-      const cab = createArchiveCabinet(mats);
+      const cab = createArchiveCabinet(mats, {
+        initialOpen: false,
+        seed: 850 + i * 19,
+      });
       cab.rotation.y = -Math.PI / 2;
       cab.position.set(0.92, 0, -3.2 + i * 1.28);
       group.add(cab);
@@ -515,10 +523,10 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
   redLine.position.y = 0.012;
   group.add(redLine);
 
-  // Continuous horizontal wall conduit
+  // Continuous horizontal wall conduit routed cleanly above door lintels
   for (const zs of [-1, 1]) {
     const conduit = new THREE.Mesh(new THREE.BoxGeometry(len - 0.4, 0.08, 0.08), mats.darkMetal);
-    conduit.position.set(0, 1.2, (zs * w) / 2 - zs * 0.05);
+    conduit.position.set(0, 2.48, (zs * w) / 2 - zs * 0.05);
     group.add(conduit);
   }
 
@@ -622,6 +630,8 @@ export function buildZ12(mats: LabMaterialLibrary): BuiltZoneResult {
   const h = 2.6;
 
   // 3 closed walls + open north side looking out into a slice of B3 corridor
+  const shell = new THREE.Group();
+  shell.userData.isRoomShell = true;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d + 4.0), mats.epoxyFloor);
   floor.rotation.x = -Math.PI / 2;
   floor.position.z = -1.0;
@@ -632,16 +642,45 @@ export function buildZ12(mats: LabMaterialLibrary): BuiltZoneResult {
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mats.concreteBlue);
   back.rotation.y = Math.PI;
   back.position.set(0, h / 2, d / 2);
+  back.userData.isRoomShell = true;
+  back.userData.wallSide = 'south';
+  back.userData.wallSpan = w;
+  back.userData.wallHeight = h;
+  back.userData.wallCoord = d / 2;
+
+  const north = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mats.concreteBlue);
+  north.position.set(0, h / 2, -d / 2);
+  north.receiveShadow = true;
+  north.userData.isRoomShell = true;
+  north.userData.wallSide = 'north';
+  north.userData.wallSpan = w;
+  north.userData.wallHeight = h;
+  north.userData.wallCoord = -d / 2;
+
   const left = new THREE.Mesh(new THREE.PlaneGeometry(d, h), mats.concreteBlue);
   left.rotation.y = Math.PI / 2;
   left.position.set(-w / 2, h / 2, 0);
+  left.userData.isRoomShell = true;
+  left.userData.wallSide = 'west';
+  left.userData.wallSpan = d;
+  left.userData.wallHeight = h;
+  left.userData.wallCoord = -w / 2;
+
   const right = new THREE.Mesh(new THREE.PlaneGeometry(d, h), mats.concreteBlue);
   right.rotation.y = -Math.PI / 2;
   right.position.set(w / 2, h / 2, 0);
-  // Corridor far wall visible outside the alcove
+  right.userData.isRoomShell = true;
+  right.userData.wallSide = 'east';
+  right.userData.wallSpan = d;
+  right.userData.wallHeight = h;
+  right.userData.wallCoord = w / 2;
+
+  // Corridor far wall visible outside the alcove when portal is closed (hides when opening onto real Z11!)
   const farCorridorWall = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 3.4), mats.concreteBlue);
   farCorridorWall.position.set(0, 1.7, -3.5);
-  group.add(floor, ceil, back, left, right, farCorridorWall);
+  farCorridorWall.userData.isPortalOccluder = true;
+  shell.add(floor, ceil, north, back, left, right, farCorridorWall);
+  group.add(shell);
 
   // Opened breaker box with swung-aside metal lid on east wall
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 0.44), mats.darkMetal);

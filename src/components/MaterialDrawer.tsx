@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MATERIAL_CARDS, type MaterialId } from '../data/laboratoryData';
+import { MATERIAL_CARDS, MATERIAL_PROMPTS_EN, type MaterialId } from '../data/laboratoryData';
 import { getMaterialCardPreviewUrl } from '../three/materials';
 import { IconCheck, IconClose, IconCopy } from './Icons';
 
@@ -15,6 +15,7 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   onClose,
 }) => {
   const [selectedId, setSelectedId] = useState<MaterialId>('M01');
+  const [promptLang, setPromptLang] = useState<'en' | 'cn'>('en');
   const [copiedId, setCopiedId] = useState<MaterialId | null>(null);
 
   const previews = useMemo(() => {
@@ -29,6 +30,8 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   if (!open) return null;
 
   const selected = MATERIAL_CARDS.find((m) => m.id === selectedId) ?? MATERIAL_CARDS[0];
+  const promptText =
+    promptLang === 'en' ? selected.promptEn || MATERIAL_PROMPTS_EN[selected.id] : selected.promptCn;
 
   const handleCopy = async (id: MaterialId, text: string) => {
     try {
@@ -41,33 +44,43 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-5xl max-h-[86vh] bg-[#111318] border border-[#2a2f39] rounded-md shadow-2xl flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#232730]">
-          <div>
-            <h2 className="text-sm font-semibold text-[#f4f4f5]">
-              材質與牆面圖案卡庫（M01–M12）
-            </h2>
-            <p className="text-xs text-[#8b929e] mt-0.5">
-              全數採程序化 1:1 無縫紋理即時生成並直接套用於 3D 場景，無任何外部圖檔依賴。
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label="程序化材質標本圖集"
+    >
+      <div className="w-full max-w-5xl max-h-[90dvh] sm:max-h-[85vh] studio-panel border border-white/[0.11] rounded-lg flex flex-col overflow-hidden animate-panel-reveal">
+        {/* Editorial Header */}
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-white/[0.08]">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <h2 className="font-editorial text-base font-semibold tracking-wider text-[#f4f5f6]">
+                材質標本圖集
+              </h2>
+              <span className="text-[11px] font-mono-tabular text-[#8a939e]">
+                M01–M12 · PBR 程序化紋理
+              </span>
+            </div>
+            <p className="text-xs text-[#9aa1aa] mt-1 leading-relaxed">
+              說明與磨損規範以繁體中文標註；可出圖之材質提示詞預設輸出英文並支援跨分區複用。
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="關閉材質卡庫"
-            className="p-1.5 rounded hover:bg-[#1e222b] text-[#9ca3af] hover:text-white cursor-pointer"
+            className="p-1.5 rounded-md text-[#8a939e] hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
           >
             <IconClose className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body: Grid + Inspector */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-hidden">
-          {/* Left: 12 Material Tiles */}
-          <div className="lg:col-span-7 p-4 overflow-y-auto thin-scroll border-b lg:border-b-0 lg:border-r border-[#232730]">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {/* Body: Specimen Grid + Material Inspector */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden thin-scroll">
+          {/* Left: 12 Material Swatch Tiles */}
+          <div className="lg:col-span-7 p-4 sm:p-5 lg:overflow-y-auto thin-scroll border-b lg:border-b-0 lg:border-r border-white/[0.08]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
               {MATERIAL_CARDS.map((card) => {
                 const isSelected = card.id === selected.id;
                 const usedInZone = activeZoneMaterials.includes(card.id);
@@ -76,26 +89,28 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
                     key={card.id}
                     type="button"
                     onClick={() => setSelectedId(card.id)}
-                    className={`text-left rounded border p-2 transition-colors cursor-pointer ${
+                    className={`group text-left rounded-md border p-2 transition-all cursor-pointer ${
                       isSelected
-                        ? 'border-[#3a6b5f] bg-[#17211f]'
-                        : 'border-[#232730] bg-[#15181f] hover:border-[#373d4a]'
+                        ? 'border-[#6cb49c]/75 bg-[#162621]'
+                        : 'border-white/[0.07] bg-white/[0.02] hover:border-white/[0.18] hover:bg-white/[0.04]'
                     }`}
                   >
-                    <div className="aspect-square w-full rounded overflow-hidden bg-[#0c0e12] mb-2">
+                    <div className="aspect-square w-full rounded-sm overflow-hidden bg-[#080a0c] mb-2.5 border border-white/[0.05]">
                       {previews[card.id] && (
                         <img
                           src={previews[card.id]}
                           alt={`${card.id} ${card.name}`}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                         />
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-1 text-xs">
-                      <span className="font-mono-tabular text-[#8fa69d]">{card.id}</span>
-                      {usedInZone && <span className="text-[10px] text-[#7cc4ab]">本區引用</span>}
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="font-mono-tabular text-[#8bc9b5]">{card.id}</span>
+                      {usedInZone && (
+                        <span className="text-[10px] text-[#c8a56a]">本區引用</span>
+                      )}
                     </div>
-                    <div className="text-xs font-medium text-[#e4e4e7] truncate mt-0.5">
+                    <div className="text-xs font-medium text-[#eceef0] truncate mt-0.5">
                       {card.name}
                     </div>
                   </button>
@@ -104,10 +119,10 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
             </div>
           </div>
 
-          {/* Right: Selected Material Spec & Copyable Prompt */}
-          <div className="lg:col-span-5 p-5 overflow-y-auto thin-scroll flex flex-col gap-4">
+          {/* Right: Selected Specimen Detail & PBR Gauges */}
+          <div className="lg:col-span-5 p-5 lg:overflow-y-auto thin-scroll flex flex-col gap-5">
             <div className="flex items-start gap-4">
-              <div className="w-28 h-28 rounded border border-[#2a2f39] overflow-hidden shrink-0 bg-[#0b0c0e]">
+              <div className="w-28 h-28 rounded-md border border-white/[0.1] overflow-hidden shrink-0 bg-[#080a0c]">
                 {previews[selected.id] && (
                   <img
                     src={previews[selected.id]}
@@ -116,49 +131,107 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
                   />
                 )}
               </div>
-              <div className="min-w-0">
-                <div className="text-xs font-mono-tabular text-[#8fa69d]">
-                  {selected.id} · 粗糙度 {selected.roughness.toFixed(2)} · 金屬度 {selected.metalness.toFixed(2)}
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-mono-tabular text-[#8bc9b5]">
+                  {selected.id}
                 </div>
-                <h3 className="text-base font-semibold text-white mt-1">{selected.name}</h3>
-                <p className="text-xs text-[#a1a1aa] mt-1.5 leading-relaxed">{selected.overall}</p>
+                <h3 className="font-editorial text-base font-semibold text-[#f4f5f6] mt-0.5">
+                  {selected.name}
+                </h3>
+                <p className="text-xs text-[#a4aab2] mt-1.5 leading-relaxed">{selected.overall}</p>
               </div>
             </div>
 
-            <div className="space-y-3 text-xs border-t border-[#232730] pt-3">
-              <div>
-                <div className="text-[#8b929e] mb-1">磨損規律</div>
-                <p className="text-[#d4d4d8] leading-relaxed">{selected.wearRule}</p>
+            {/* Clean Hairline PBR Parameter Meters */}
+            <div className="grid grid-cols-2 gap-4 py-3.5 border-y border-white/[0.08]">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className="text-[#8a939e]">粗糙度</span>
+                  <span className="font-mono-tabular text-[#e4e7ea]">
+                    {selected.roughness.toFixed(2)}
+                  </span>
+                </div>
+                <div className="h-1 w-full bg-white/[0.08] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#7cc4ab]"
+                    style={{ width: `${Math.round(selected.roughness * 100)}%` }}
+                  />
+                </div>
               </div>
-              <div>
-                <div className="text-[#8b929e] mb-1">近看特寫</div>
-                <p className="text-[#d4d4d8] leading-relaxed">{selected.closeUp}</p>
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className="text-[#8a939e]">金屬度</span>
+                  <span className="font-mono-tabular text-[#e4e7ea]">
+                    {selected.metalness.toFixed(2)}
+                  </span>
+                </div>
+                <div className="h-1 w-full bg-white/[0.08] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#c8a56a]"
+                    style={{ width: `${Math.round(selected.metalness * 100)}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="border-t border-[#232730] pt-3 mt-auto">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-[#8b929e]">材質卡提示詞（中文）</span>
+            <div className="space-y-3.5 text-xs">
+              <div>
+                <div className="text-[11px] text-[#8a939e] mb-1">磨損規律</div>
+                <p className="text-[#d5dae0] leading-relaxed">{selected.wearRule}</p>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#8a939e] mb-1">近看特寫</div>
+                <p className="text-[#d5dae0] leading-relaxed">{selected.closeUp}</p>
+              </div>
+            </div>
+
+            <div className="border-t border-white/[0.08] pt-4 mt-auto space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-0.5 bg-black/35 p-0.5 rounded-md border border-white/[0.07]">
+                  <button
+                    type="button"
+                    onClick={() => setPromptLang('en')}
+                    className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
+                      promptLang === 'en'
+                        ? 'bg-white/[0.12] text-white font-medium'
+                        : 'text-[#8a939e] hover:text-white'
+                    }`}
+                  >
+                    英文提示詞
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPromptLang('cn')}
+                    className={`px-2.5 py-1 rounded text-[11px] transition-colors cursor-pointer ${
+                      promptLang === 'cn'
+                        ? 'bg-white/[0.12] text-white font-medium'
+                        : 'text-[#8a939e] hover:text-white'
+                    }`}
+                  >
+                    中文參考
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => handleCopy(selected.id, selected.promptCn)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#1d222c] hover:bg-[#272e3b] text-xs text-[#e4e4e7] cursor-pointer"
+                  onClick={() => handleCopy(selected.id, promptText)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1e352e] hover:bg-[#28473e] text-xs text-[#e7f7f1] transition-colors cursor-pointer"
                 >
                   {copiedId === selected.id ? (
                     <>
-                      <IconCheck className="w-3.5 h-3.5 text-[#5fa38d]" />
+                      <IconCheck className="w-3.5 h-3.5 text-[#8bc9b5]" />
                       <span>已複製</span>
                     </>
                   ) : (
                     <>
                       <IconCopy className="w-3.5 h-3.5" />
-                      <span>複製提示詞</span>
+                      <span>複製</span>
                     </>
                   )}
                 </button>
               </div>
-              <pre className="text-xs text-[#cbd5e1] bg-[#0c0e12] border border-[#232730] rounded p-3 whitespace-pre-wrap leading-relaxed font-sans">
-                {selected.promptCn}
+              <pre className="text-xs text-[#cbd2da] bg-black/40 border border-white/[0.07] rounded-md p-3.5 whitespace-pre-wrap leading-relaxed font-sans select-text">
+                {promptText}
               </pre>
             </div>
           </div>

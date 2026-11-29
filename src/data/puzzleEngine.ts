@@ -1,0 +1,342 @@
+import {
+  CLUE_MAP,
+  PUZZLE_DEFINITIONS,
+  type PuzzleAnimType,
+  type PuzzleId,
+  type SoundCueType,
+} from './puzzleData';
+
+export type GameLang = 'cn' | 'en';
+
+export interface LabSaveState {
+  filesCollected: string[];
+  puzzlesSolved: PuzzleId[];
+  puzzleStepProgress: Partial<Record<PuzzleId, string[]>>;
+  e5BackupCable: boolean;
+  /** Player interface / audio language preference */
+  gameLang: GameLang;
+  /** One-shot inner-monologue subtitles already shown this save */
+  heardMonologues: string[];
+}
+
+export interface PuzzleInteractionResult {
+  nextState: LabSaveState;
+  outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected';
+  message: string;
+  soundCue: SoundCueType;
+  anim: PuzzleAnimType;
+  lampColor: number;
+  unlockedClueId?: string;
+}
+
+export interface MainlineEnhancementState {
+  /** E1: Z07 keypad clues & multi-loop rules */
+  e1CluesCollected: number;
+  e1CluesTotal: number;
+  e1Solved: boolean;
+  e1OrderLocked: boolean;
+  e1TimeLimitSec: number | null;
+  /** E2: Z11 eyeball corridor power cut via Z24 */
+  e2CorridorBypassed: boolean;
+  /** E3: Z15 odor-masking fog boosted via Z26 */
+  e3FogDurationSec: 8 | 12;
+  e3FogColorHex: number;
+  e3Enhanced: boolean;
+  /** E4: Z18 hydraulic gate boosted via Z27 */
+  e4GateChargeSec: 3.0 | 2.0;
+  e4StaggerToleranceSec: 3.5 | 4.0;
+  e4Enhanced: boolean;
+  /** E5: Z19 chase terminal backup cable from Z24 */
+  e5BackupCableReady: boolean;
+  /** Z22 boiler outlet to Z06 unlocked */
+  z22DoorUnlocked: boolean;
+  /** Z29 true ending double door unlocked */
+  z29TrueDoorUnlocked: boolean;
+}
+
+export const STORAGE_KEY = 'lab7201_save_v3';
+
+function detectDefaultLang(): GameLang {
+  if (typeof navigator === 'undefined' || !navigator.language) return 'cn';
+  return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'cn';
+}
+
+export function createInitialSaveState(): LabSaveState {
+  return {
+    filesCollected: [],
+    puzzlesSolved: [],
+    puzzleStepProgress: {},
+    e5BackupCable: false,
+    gameLang: detectDefaultLang(),
+    heardMonologues: [],
+  };
+}
+
+export function loadSaveStateFromStorage(): LabSaveState {
+  if (typeof window === 'undefined') return createInitialSaveState();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialSaveState();
+    const parsed = JSON.parse(raw) as Partial<LabSaveState>;
+    return {
+      filesCollected: Array.isArray(parsed.filesCollected) ? parsed.filesCollected : [],
+      puzzlesSolved: Array.isArray(parsed.puzzlesSolved) ? (parsed.puzzlesSolved as PuzzleId[]) : [],
+      puzzleStepProgress: parsed.puzzleStepProgress && typeof parsed.puzzleStepProgress === 'object'
+        ? parsed.puzzleStepProgress
+        : {},
+      e5BackupCable: Boolean(parsed.e5BackupCable),
+      gameLang: parsed.gameLang === 'en' ? 'en' : 'cn',
+      heardMonologues: Array.isArray(parsed.heardMonologues) ? parsed.heardMonologues : [],
+    };
+  } catch {
+    return createInitialSaveState();
+  }
+}
+
+export function persistSaveState(state: LabSaveState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+export function collectClueDocument(state: LabSaveState, clueId: string): PuzzleInteractionResult {
+  const doc = CLUE_MAP[clueId];
+  if (!doc) {
+    return {
+      nextState: state,
+      outcome: 'already_solved',
+      message: '找不到對應線索檔案。',
+      soundCue: 'latch',
+      anim: 'press',
+      lampColor: 0x6b7280,
+    };
+  }
+
+  const already = state.filesCollected.includes(clueId);
+  const nextFiles = already ? state.filesCollected : [...state.filesCollected, clueId];
+  const nextBackupCable = state.e5BackupCable || clueId === 'DOC-24-CABLE';
+
+  return {
+    nextState: {
+      ...state,
+      filesCollected: nextFiles,
+      e5BackupCable: nextBackupCable,
+    },
+    outcome: 'clue_collected',
+    message: already
+      ? `已查閱線索：《${doc.title}》`
+      : `已拾取線索：《${doc.title}》`,
+    soundCue: clueId === 'DOC-24-CABLE' ? 'fuse' : 'chime',
+    anim: 'slide',
+    lampColor: 0xd4b072,
+    unlockedClueId: clueId,
+  };
+}
+
+/**
+ * Deterministic state-machine transition for all puzzle rooms (Z22–Z29 & Z07 E1).
+ * Handles ordered validation, error feedback + reset, reward document auto-granting,
+ * and mainline enhancement linkage (E1–E5).
+ */
+export function interactWithPuzzleNode(
+  state: LabSaveState,
+  puzzleId: PuzzleId,
+  nodeId: string,
+  loopLevel = 1,
+): PuzzleInteractionResult {
+  const def = PUZZLE_DEFINITIONS[puzzleId];
+  const nodeMeta = def.nodes.find((n) => n.nodeId === nodeId);
+
+  if (!nodeMeta) {
+    return {
+      nextState: state,
+      outcome: 'error',
+      message: '無效的互動節點。',
+      soundCue: 'steam',
+      anim: 'spring-back',
+      lampColor: 0xe6352b,
+    };
+  }
+
+  if (state.puzzlesSolved.includes(puzzleId)) {
+    return {
+      nextState: state,
+      outcome: 'already_solved',
+      message: `${def.title} 已完成解鎖。`,
+      soundCue: 'chime',
+      anim: nodeMeta.anim,
+      lampColor: 0x4cc496,
+    };
+  }
+
+  const currentSteps = state.puzzleStepProgress[puzzleId] ?? [];
+  const nextExpected = def.expectedSequence[currentSteps.length];
+
+  // E1 Loop 1–2 allows any unentered segment in any order; Loop 3+ enforces strict dossier order!
+  let isMatch = nodeId === nextExpected;
+  if (puzzleId === 'Z07_E1' && loopLevel < 3) {
+    isMatch = def.expectedSequence.includes(nodeId) && !currentSteps.includes(nodeId);
+  }
+
+  if (!isMatch) {
+    const resetProgress = { ...state.puzzleStepProgress, [puzzleId]: [] };
+    const errorMsg = getErrorFeedbackMessage(puzzleId, nodeMeta.label);
+    return {
+      nextState: {
+        ...state,
+        puzzleStepProgress: resetProgress,
+      },
+      outcome: 'error',
+      message: errorMsg,
+      soundCue: puzzleId === 'Z22' || puzzleId === 'Z25' ? 'steam' : puzzleId === 'Z27' ? 'gear' : 'fuse',
+      anim: 'spring-back',
+      lampColor: 0xe6352b,
+    };
+  }
+
+  const updatedSteps = [...currentSteps, nodeId];
+  const isSolved = updatedSteps.length >= def.expectedSequence.length;
+
+  const nextFiles = [...state.filesCollected];
+  let unlockedClueId: string | undefined;
+  let nextBackupCable = state.e5BackupCable;
+
+  if (isSolved) {
+    // Auto-grant key reward documents/items unlocked by solving specific rooms
+    const rewardGrantMap: Partial<Record<PuzzleId, string>> = {
+      Z23: 'DOC-23-DOSSIER',
+      Z24: 'DOC-24-CABLE',
+      Z28: 'DOC-28-MANUSCRIPT',
+    };
+    const granted = rewardGrantMap[puzzleId];
+    if (granted && !nextFiles.includes(granted)) {
+      nextFiles.push(granted);
+      unlockedClueId = granted;
+    }
+    if (puzzleId === 'Z24') {
+      nextBackupCable = true;
+    }
+  }
+
+  const nextState: LabSaveState = {
+    ...state,
+    filesCollected: nextFiles,
+    puzzlesSolved: isSolved ? [...state.puzzlesSolved, puzzleId] : state.puzzlesSolved,
+    puzzleStepProgress: {
+      ...state.puzzleStepProgress,
+      [puzzleId]: updatedSteps,
+    },
+    e5BackupCable: nextBackupCable,
+  };
+
+  if (isSolved) {
+    return {
+      nextState,
+      outcome: 'solved',
+      message: `解謎完成：${def.rewardLabel}`,
+      soundCue: puzzleId === 'Z29' ? 'chime' : 'latch',
+      anim: nodeMeta.anim,
+      lampColor: puzzleId === 'Z23' || puzzleId === 'Z28' || puzzleId === 'Z29' ? 0xf5c87a : 0x4cc496,
+      unlockedClueId,
+    };
+  }
+
+  const stepMsg = getStepFeedbackMessage(puzzleId, nodeMeta.label, updatedSteps.length, def.expectedSequence.length);
+  return {
+    nextState,
+    outcome: 'step',
+    message: stepMsg,
+    soundCue: nodeMeta.soundCue,
+    anim: nodeMeta.anim,
+    lampColor: puzzleId === 'Z29' ? 0xf2ede0 : 0x4cc496,
+  };
+}
+
+function getStepFeedbackMessage(
+  puzzleId: PuzzleId,
+  label: string,
+  step: number,
+  total: number,
+): string {
+  switch (puzzleId) {
+    case 'Z22':
+      return `已開啟 ${label}，對應壓力表指針擺入綠區（${step}/${total}）。`;
+    case 'Z23':
+      return `已將 ${label} 滑入暗格凹槽，銅鎖輕響（${step}/${total}）。`;
+    case 'Z24':
+      return `已完成 ${label} 接線，回路指示燈亮起藍白（${step}/${total}）。`;
+    case 'Z25':
+      return `已操作 ${label}，氣味霧道開始分流（${step}/${total}）。`;
+    case 'Z26':
+      return `已量取 ${label}，攪拌錐液位穩定上升（${step}/${total}）。`;
+    case 'Z27':
+      return `已拉定位 ${label}，齒輪組咬合蓄壓中（${step}/${total}）。`;
+    case 'Z28':
+      return `已嵌入 ${label}，暗格銅鎖轉動一格（${step}/${total}）。`;
+    case 'Z29': {
+      const mem = ['「聽護」', '「看守」', '「留霧」', '「留縫」'][step - 1] ?? '';
+      return `已喚醒 ${label}，浮現記憶片段${mem}（${step}/${total}）。`;
+    }
+    case 'Z07_E1':
+      return `密碼輪盤已點亮第 ${step * 2 - 1}–${step * 2} 位（${step}/${total}）。`;
+  }
+}
+
+function getErrorFeedbackMessage(puzzleId: PuzzleId, label: string): string {
+  switch (puzzleId) {
+    case 'Z22':
+      return `順序錯誤（${label}）：閥門接口噴出白霧，壓力表指針抖動泛紅，已全滅重置。`;
+    case 'Z23':
+      return `順序錯誤（${label}）：暗格凹槽卡滯彈回，請依「紅 → 藍 → 黃」年份色條排列。`;
+    case 'Z24':
+      return `接線錯誤（${label}）：保險絲冒煙、斷路器扳柄彈回原位，請依序插妥保險絲與跳線。`;
+    case 'Z25':
+      return `支路順序錯誤（${label}）：霧氣驟然變稠轉褐，請先點燃左爐再啟動右霧機。`;
+    case 'Z26':
+      return `配比失誤（${label}）：液面轉為混濁褐色並已清空重置，請依「A×3 → B×2 → C×1」調配。`;
+    case 'Z27':
+      return `拉桿順序錯誤（${label}）：齒輪卡死、拉桿彈回原位，請依「下位 → 中位 → 上位」蓄壓。`;
+    case 'Z28':
+      return `徽章槽位錯誤（${label}）：銅鎖卡滯回彈，請依留言牆左至右剪影順序嵌入。`;
+    case 'Z29':
+      return `感官順序錯誤（${label}）：四座石雕燈號全數熄滅，請依「耳 → 眼 → 鼻 → 口」喚醒。`;
+    case 'Z07_E1':
+      return `段序鎖定錯誤（${label}）：密碼輪盤閃紅重置，三週目起須依 Z08 → Z09 → Z23 順序輸入。`;
+  }
+}
+
+/**
+ * Computes live E1–E5 mainline enhancement states & door unlock flags from current save state + loop level.
+ */
+export function getMainlineEnhancementState(
+  state: LabSaveState,
+  loopLevel: number,
+): MainlineEnhancementState {
+  const e1ClueIds = ['DOC-08-NOTE', 'DOC-09-TAPE', 'DOC-23-DOSSIER'];
+  const e1CluesCollected = e1ClueIds.filter((id) => state.filesCollected.includes(id)).length;
+  const e2CorridorBypassed = state.puzzlesSolved.includes('Z24');
+  const e3Enhanced = state.puzzlesSolved.includes('Z26');
+  const e4Enhanced = state.puzzlesSolved.includes('Z27');
+  const e5BackupCableReady = state.e5BackupCable || state.filesCollected.includes('DOC-24-CABLE');
+
+  return {
+    e1CluesCollected,
+    e1CluesTotal: 3,
+    e1Solved: state.puzzlesSolved.includes('Z07_E1'),
+    e1OrderLocked: loopLevel >= 3,
+    e1TimeLimitSec: loopLevel >= 4 ? 20 : null,
+    e2CorridorBypassed,
+    e3FogDurationSec: e3Enhanced ? 12 : 8,
+    e3FogColorHex: e3Enhanced ? 0xbef2eb : 0xc7c29e,
+    e3Enhanced,
+    e4GateChargeSec: e4Enhanced ? 2.0 : 3.0,
+    e4StaggerToleranceSec: e4Enhanced ? 4.0 : 3.5,
+    e4Enhanced,
+    e5BackupCableReady,
+    z22DoorUnlocked: state.puzzlesSolved.includes('Z22'),
+    z29TrueDoorUnlocked: state.puzzlesSolved.includes('Z29'),
+  };
+}

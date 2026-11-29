@@ -35,7 +35,7 @@ export function addContactShadow(
   return mesh;
 }
 
-/** Standard 0.95 x 2.1m door assembly with wood/metal trim, handle, bottom 2cm light slit, blank plaque */
+/** Standard door assembly with unified frame, hinge knuckles, double-sided anchored hardware, and true sliding/double-leaf mechanics */
 export function createDoorAssembly(
   mats: LabMaterialLibrary,
   options: {
@@ -48,25 +48,105 @@ export function createDoorAssembly(
   },
 ): THREE.Group {
   const group = new THREE.Group();
-  const w = options.width ?? 0.95;
-  const h = options.height ?? 2.1;
-  const frameThick = 0.07;
+  const w = Math.max(0.72, options.width ?? 0.95);
+  const h = Math.max(1.75, options.height ?? 2.1);
+  const frameThick = 0.075;
+  const frameDepth = 0.16;
+  const leafGapBottom = 0.02;
+  const leafH = h - leafGapBottom;
+  const leafThick = 0.056;
+  const motion: 'hinge' | 'slide' | 'doubleHinge' =
+    options.style === 'sliding'
+      ? 'slide'
+      : options.style === 'doubleChoice'
+        ? 'doubleHinge'
+        : 'hinge';
 
-  // Frame posts & header
+  group.userData.isDoorAssembly = true;
+  group.userData.doorStyle = options.style;
+  group.userData.doorWidth = w;
+  group.userData.doorHeight = h;
+  group.userData.doorMotion = motion;
+
+  // Unified mitered frame posts, header & grounded floor threshold bar (zero corner gaps!)
   const frameMat = options.style === 'olive' || options.style === 'wooden' ? mats.woodWorn : mats.darkMetal;
-  const leftPost = new THREE.Mesh(new THREE.BoxGeometry(frameThick, h, 0.14), frameMat);
-  leftPost.position.set(-w / 2 - frameThick / 2, h / 2, 0);
-  const rightPost = leftPost.clone();
-  rightPost.position.x = w / 2 + frameThick / 2;
-  const header = new THREE.Mesh(new THREE.BoxGeometry(w + frameThick * 2, frameThick, 0.16), frameMat);
-  header.position.set(0, h + frameThick / 2, 0);
-  group.add(leftPost, rightPost, header);
+  const postH = h + frameThick;
+  const leftPost = new THREE.Mesh(new THREE.BoxGeometry(frameThick, postH, frameDepth), frameMat);
+  leftPost.position.set(-w / 2 - frameThick / 2, postH / 2, 0);
+  leftPost.castShadow = true;
+  leftPost.receiveShadow = true;
 
-  // Leaf pivot at hinge
-  const pivot = new THREE.Group();
-  pivot.position.set(-w / 2, 0.02, 0); // 2cm bottom light gap!
-  if (options.ajarAngle) pivot.rotation.y = options.ajarAngle;
-  group.add(pivot);
+  const rightPost = new THREE.Mesh(new THREE.BoxGeometry(frameThick, postH, frameDepth), frameMat);
+  rightPost.position.set(w / 2 + frameThick / 2, postH / 2, 0);
+  rightPost.castShadow = true;
+  rightPost.receiveShadow = true;
+
+  const header = new THREE.Mesh(new THREE.BoxGeometry(w + frameThick * 2, frameThick, frameDepth + 0.02), frameMat);
+  header.position.set(0, h + frameThick / 2, 0);
+  header.castShadow = true;
+  header.receiveShadow = true;
+
+  const thresholdBar = new THREE.Mesh(
+    new THREE.BoxGeometry(w + frameThick * 2, 0.016, frameDepth),
+    mats.darkMetal,
+  );
+  thresholdBar.position.set(0, 0.008, 0);
+  thresholdBar.receiveShadow = true;
+
+  group.add(leftPost, rightPost, header, thresholdBar);
+
+  // Physical hinge barrels anchoring hinged leaves directly to the door jambs
+  const addHingeBarrels = (xPos: number) => {
+    for (const frac of [0.16, 0.5, 0.84]) {
+      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.085, 8), mats.rustedMetal);
+      knuckle.position.set(xPos, leafGapBottom + leafH * frac, leafThick * 0.5 + 0.008);
+      group.add(knuckle);
+    }
+  };
+  if (motion === 'hinge') {
+    addHingeBarrels(-w / 2 + 0.004);
+  } else if (motion === 'doubleHinge') {
+    addHingeBarrels(-w / 2 + 0.004);
+    addHingeBarrels(w / 2 - 0.004);
+  }
+
+  // Helper: anchored double-sided lever handle (escutcheon plate + through-spindle + front & back levers, zero floating parts!)
+  const addLeverHandle = (parent: THREE.Object3D, hx: number, hy: number, handleMat: THREE.Material) => {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.17, leafThick + 0.016), handleMat);
+    plate.position.set(hx, hy, 0);
+    // Solid spindle connecting front and back levers cleanly through the plate
+    const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, leafThick + 0.095, 8), handleMat);
+    spindle.rotation.x = Math.PI / 2;
+    spindle.position.set(hx, hy, 0);
+    // Front & back horizontal lever grips anchored directly onto spindle ends
+    const leverDir = hx > w * 0.5 ? -1 : 1;
+    const leverLen = 0.115;
+    for (const sz of [-1, 1]) {
+      const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, leverLen, 8), handleMat);
+      lever.rotation.z = Math.PI / 2;
+      lever.position.set(hx + leverDir * (leverLen * 0.5 - 0.008), hy, sz * (leafThick * 0.5 + 0.044));
+      parent.add(lever);
+    }
+    parent.add(plate, spindle);
+  };
+
+  // Helper: anchored double-sided vertical pull bar (used on sliding & doubleChoice doors)
+  const addVerticalPull = (parent: THREE.Object3D, px: number, py: number, pullMat: THREE.Material) => {
+    const barH = 0.34;
+    for (const sz of [-1, 1]) {
+      const zFace = sz * (leafThick * 0.5 + 0.028);
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, barH, 8), pullMat);
+      grip.position.set(px, py, zFace);
+      // Top & bottom standoffs bolted directly into the leaf
+      for (const dy of [-barH * 0.42, barH * 0.42]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.036, 6), pullMat);
+        post.rotation.x = Math.PI / 2;
+        post.position.set(px, py + dy, sz * (leafThick * 0.5 + 0.014));
+        parent.add(post);
+      }
+      parent.add(grip);
+    }
+  };
 
   const leafMat =
     options.style === 'olive'
@@ -76,103 +156,280 @@ export function createDoorAssembly(
         : options.style === 'blast' || options.style === 'airlock' || options.style === 'welded'
           ? mats.steelBlast
           : options.style === 'sliding'
-            ? mats.oldMirror
-            : options.style === 'doubleChoice'
-              ? mats.darkMetal
-              : mats.darkMetal;
+            ? mats.steelBlast
+            : mats.darkMetal;
 
-  const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, h - 0.02, 0.055), leafMat);
-  leaf.position.set(w / 2, (h - 0.02) / 2, 0);
-  leaf.castShadow = true;
-  leaf.receiveShadow = true;
-  pivot.add(leaf);
+  // --- MODE A: Dual-leaf counter-swinging doubleChoice door ---
+  if (motion === 'doubleHinge') {
+    const halfLeafW = Math.max(0.32, w * 0.5 - 0.006);
+    const leftPivot = new THREE.Group();
+    leftPivot.userData.isDoorPivot = true;
+    leftPivot.userData.baseAjarAngle = 0;
+    leftPivot.position.set(-w / 2, leafGapBottom, 0);
 
-  // Bevel inset panels for refined low-poly silhouette
-  const inset = new THREE.Mesh(new THREE.BoxGeometry(w * 0.74, h * 0.34, 0.07), frameMat);
-  inset.position.set(w / 2, h * 0.68, 0);
-  pivot.add(inset);
+    const rightPivot = new THREE.Group();
+    rightPivot.userData.isSecondaryDoorPivot = true;
+    rightPivot.userData.baseAjarAngle = 0;
+    rightPivot.position.set(w / 2, leafGapBottom, 0);
 
-  // Brass or steel lever handle (removed if welded)
-  if (options.style !== 'welded') {
-    const handleMat = options.style === 'olive' ? mats.brassMetal : mats.rustedMetal;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.08), handleMat);
-    plate.position.set(w - 0.11, 1.0, 0);
-    const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 8), handleMat);
-    lever.rotation.z = Math.PI / 2;
-    lever.position.set(w - 0.16, 1.0, 0.06);
-    pivot.add(plate, lever);
-  }
+    const buildHalfLeaf = (pivotObj: THREE.Group, dir: 1 | -1, isLeft: boolean) => {
+      const cx = dir * (halfLeafW * 0.5);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(halfLeafW, leafH, leafThick), leafMat);
+      slab.position.set(cx, leafH / 2, 0);
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      pivotObj.add(slab);
 
-  if (options.style === 'airlock') {
-    // Circular porthole & hand wheel
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.032, 8, 18), mats.darkMetal);
-    ring.position.set(w / 2, 1.48, 0.04);
-    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 16), mats.glassBlock);
-    glass.rotation.x = Math.PI / 2;
-    glass.position.set(w / 2, 1.48, 0.035);
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 8, 14), mats.redValve);
-    wheel.position.set(w * 0.72, 1.02, 0.08);
-    pivot.add(ring, glass, wheel);
-  }
-
-  if (options.style === 'blast') {
-    // Circular dial + 6 indicator LEDs (3 lit green, 3 dark)
-    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.06, 14), mats.darkMetal);
-    dial.rotation.x = Math.PI / 2;
-    dial.position.set(w * 0.7, 1.22, 0.05);
-    pivot.add(dial);
-    for (let i = 0; i < 6; i++) {
-      const lit = i < 3;
-      const led = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, 0.04, 0.03),
-        new THREE.MeshStandardMaterial({
-          color: lit ? 0x3a6b5f : 0x1a1c1e,
-          emissive: lit ? 0x4ca88c : 0x000000,
-          emissiveIntensity: lit ? 1.8 : 0,
-        }),
+      const inset = new THREE.Mesh(
+        new THREE.BoxGeometry(halfLeafW * 0.72, leafH * 0.34, leafThick + 0.012),
+        frameMat,
       );
-      led.position.set(w * 0.24 + i * 0.09, 1.56, 0.045);
-      pivot.add(led);
+      inset.position.set(cx, leafH * 0.66, 0);
+      pivotObj.add(inset);
+
+      const lowerInset = new THREE.Mesh(
+        new THREE.BoxGeometry(halfLeafW * 0.72, leafH * 0.24, leafThick + 0.012),
+        frameMat,
+      );
+      lowerInset.position.set(cx, leafH * 0.24, 0);
+      pivotObj.add(lowerInset);
+
+      // Brass vertical pull bars on inner meeting edge (both faces)
+      addVerticalPull(pivotObj, dir * (halfLeafW - 0.09), Math.min(1.06, leafH * 0.5), mats.brassMetal);
+
+      // Carved upward arrow (left leaf) / horizontal stop bar (right leaf) on BOTH faces (zero text)
+      const symY = Math.min(1.38, leafH * 0.62);
+      for (const sz of [-1, 1]) {
+        const zSym = sz * (leafThick * 0.5 + 0.014);
+        if (isLeft) {
+          const stem = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.02), mats.brassMetal);
+          stem.position.set(cx, symY - 0.04, zSym);
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.17, 4), mats.brassMetal);
+          tip.scale.z = 0.22;
+          tip.position.set(cx, symY + 0.18, zSym);
+          pivotObj.add(stem, tip);
+        } else {
+          const stopBar = new THREE.Mesh(new THREE.BoxGeometry(Math.min(0.32, halfLeafW * 0.52), 0.05, 0.02), mats.brassMetal);
+          stopBar.position.set(cx, symY + 0.04, zSym);
+          pivotObj.add(stopBar);
+        }
+      }
+    };
+
+    buildHalfLeaf(leftPivot, 1, true);
+    buildHalfLeaf(rightPivot, -1, false);
+    group.add(leftPivot, rightPivot);
+
+    if (options.slitColor !== undefined) {
+      const slit = new THREE.Mesh(
+        new THREE.PlaneGeometry(w * 0.94, 0.022),
+        new THREE.MeshBasicMaterial({ color: options.slitColor }),
+      );
+      slit.userData.isDoorSlit = true;
+      slit.position.set(0, 0.016, frameDepth * 0.5 + 0.004);
+      group.add(slit);
     }
+    return group;
   }
 
-  if (options.style === 'welded') {
-    // Cross steel bars + weld beads + warning tape
-    for (const rot of [0.42, -0.42]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 1.15, 0.06, 0.04), mats.rustedMetal);
-      bar.position.set(w / 2, 1.05, 0.06);
-      bar.rotation.z = rot;
-      pivot.add(bar);
+  // --- MODE B & C: Sliding door OR Single-leaf hinged door ---
+  // Ensure any initial ajar angle swings INWARD (negative Y rotation) so leaves never clip through walls!
+  const safeAjar = motion === 'hinge' && options.ajarAngle ? -Math.abs(options.ajarAngle) : 0;
+
+  const pivot = new THREE.Group();
+  pivot.userData.isDoorPivot = true;
+  pivot.userData.baseAjarAngle = safeAjar;
+  pivot.position.set(-w / 2, leafGapBottom, motion === 'slide' ? 0.032 : 0);
+  if (safeAjar !== 0) pivot.rotation.y = safeAjar;
+  group.add(pivot);
+
+  if (motion === 'slide') {
+    // Overhead steel sliding rail mounted flush on header front face + roller carriage hangers
+    const railLen = w + frameThick * 2 + 0.24;
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(railLen, 0.055, 0.045), mats.darkMetal);
+    rail.position.set(0, h + frameThick * 0.5, frameDepth * 0.5 + 0.022);
+    group.add(rail);
+
+    // Framed stainless/frosted sliding leaf
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, leafH, leafThick), mats.steelBlast);
+    leaf.position.set(w / 2, leafH / 2, 0);
+    leaf.castShadow = true;
+    leaf.receiveShadow = true;
+    pivot.add(leaf);
+
+    // Frosted stainless vision window inset cleanly framed on both sides
+    const winW = w * 0.58;
+    const winH = leafH * 0.42;
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.05, winH + 0.05, leafThick + 0.012), mats.darkMetal);
+    winFrame.position.set(w / 2, leafH * 0.64, 0);
+    const winGlass = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, leafThick + 0.018), mats.oldMirror);
+    winGlass.position.set(w / 2, leafH * 0.64, 0);
+    pivot.add(winFrame, winGlass);
+
+    // Two top hanger brackets + rollers visibly connecting sliding leaf to overhead track
+    for (const rx of [w * 0.22, w * 0.78]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.024), mats.darkMetal);
+      strap.position.set(rx, leafH - 0.01, leafThick * 0.5 + 0.012);
+      const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.03, 10), mats.brassMetal);
+      roller.rotation.x = Math.PI / 2;
+      roller.position.set(rx, leafH + 0.048, leafThick * 0.5 + 0.014);
+      pivot.add(strap, roller);
     }
-    const tape = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.07, 0.02), mats.hazardYellow);
-    tape.position.set(w / 2, 1.28, 0.075);
-    tape.rotation.z = -0.06;
-    pivot.add(tape);
-  }
 
-  if (options.style === 'doubleChoice') {
-    // Left arrow symbol, right stop horizontal bar (zero text)
-    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 0.03), mats.brassMetal);
-    stem.position.set(w * 0.28, 1.25, 0.04);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 4), mats.brassMetal);
-    tip.position.set(w * 0.28, 1.48, 0.04);
-    const stopBar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.03), mats.brassMetal);
-    stopBar.position.set(w * 0.72, 1.35, 0.04);
-    pivot.add(stem, tip, stopBar);
-  }
+    // Anchored double-sided vertical stainless grab handles on both edges
+    addVerticalPull(pivot, 0.12, Math.min(1.06, leafH * 0.52), mats.oldMirror);
+    addVerticalPull(pivot, w - 0.12, Math.min(1.06, leafH * 0.52), mats.oldMirror);
+  } else {
+    // Standard single-leaf hinged slab
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, leafH, leafThick), leafMat);
+    leaf.position.set(w / 2, leafH / 2, 0);
+    leaf.castShadow = true;
+    leaf.receiveShadow = true;
+    pivot.add(leaf);
 
-  if (options.hasBlankPlaque) {
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.015), mats.fabricPale);
-    plaque.position.set(w / 2, 1.65, 0.04);
-    pivot.add(plaque);
+    // Upper & lower bevel inset panels (symmetrical front & back)
+    const insetUpper = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.72, leafH * 0.34, leafThick + 0.012),
+      frameMat,
+    );
+    insetUpper.position.set(w / 2, leafH * 0.68, 0);
+    const insetLower = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.72, leafH * 0.24, leafThick + 0.012),
+      frameMat,
+    );
+    insetLower.position.set(w / 2, leafH * 0.24, 0);
+    pivot.add(insetUpper, insetLower);
+
+    // Anchored double-sided lever handle (omitted on welded doors & airlocks which use hand wheels)
+    if (options.style !== 'welded' && options.style !== 'airlock') {
+      const handleMat = options.style === 'olive' ? mats.brassMetal : mats.rustedMetal;
+      addLeverHandle(pivot, Math.max(w * 0.62, w - 0.11), Math.min(1.02, leafH * 0.49), handleMat);
+    }
+
+    if (options.style === 'airlock') {
+      // Double-sided circular porthole + solidly anchored spoked hand wheels on BOTH faces
+      const portR = Math.min(0.21, w * 0.22);
+      const portY = Math.min(1.48, leafH * 0.72);
+      for (const sz of [-1, 1]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(portR, 0.028, 8, 18), mats.darkMetal);
+        ring.position.set(w / 2, portY, sz * (leafThick * 0.5 + 0.012));
+        pivot.add(ring);
+      }
+      const glass = new THREE.Mesh(
+        new THREE.CylinderGeometry(portR - 0.015, portR - 0.015, leafThick + 0.022, 16),
+        mats.glassBlock,
+      );
+      glass.rotation.x = Math.PI / 2;
+      glass.position.set(w / 2, portY, 0);
+      pivot.add(glass);
+
+      // Spoked red valve hand wheel with center hub & shaft anchored right into the door leaf
+      const wheelR = Math.min(0.145, w * 0.16);
+      const wheelX = Math.min(w - wheelR - 0.08, w * 0.72);
+      const wheelY = Math.min(1.02, leafH * 0.49);
+      const wheelShaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.022, leafThick + 0.11, 10),
+        mats.darkMetal,
+      );
+      wheelShaft.rotation.x = Math.PI / 2;
+      wheelShaft.position.set(wheelX, wheelY, 0);
+      pivot.add(wheelShaft);
+
+      for (const sz of [-1, 1]) {
+        const wz = sz * (leafThick * 0.5 + 0.048);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(wheelR, 0.018, 8, 16), mats.redValve);
+        rim.position.set(wheelX, wheelY, wz);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.028, 10), mats.darkMetal);
+        hub.rotation.x = Math.PI / 2;
+        hub.position.set(wheelX, wheelY, wz);
+        pivot.add(rim, hub);
+        for (let s = 0; s < 4; s++) {
+          const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, wheelR * 1.9, 6), mats.redValve);
+          spoke.rotation.z = (s * Math.PI) / 4;
+          spoke.position.set(wheelX, wheelY, wz);
+          pivot.add(spoke);
+        }
+      }
+    }
+
+    if (options.style === 'blast') {
+      // Vault dial anchored on leaf + 6 indicator LEDs proportionally fitted inside leaf bounds
+      const dialR = Math.min(0.14, w * 0.15);
+      const dialX = Math.min(w - dialR - 0.08, w * 0.68);
+      const dialY = Math.min(1.22, leafH * 0.58);
+      const dial = new THREE.Mesh(
+        new THREE.CylinderGeometry(dialR, dialR * 1.1, leafThick + 0.04, 14),
+        mats.darkMetal,
+      );
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(dialX, dialY, 0);
+      pivot.add(dial);
+
+      const ledSpan = Math.min(0.45, w * 0.64);
+      const ledStart = (w - ledSpan) * 0.5;
+      const ledY = Math.min(1.58, leafH * 0.76);
+      const ledBack = new THREE.Mesh(
+        new THREE.BoxGeometry(ledSpan + 0.09, 0.08, leafThick + 0.018),
+        mats.darkMetal,
+      );
+      ledBack.position.set(w / 2, ledY, 0);
+      pivot.add(ledBack);
+
+      for (let i = 0; i < 6; i++) {
+        const lit = i < 3;
+        const led = new THREE.Mesh(
+          new THREE.BoxGeometry(0.036, 0.036, leafThick + 0.026),
+          new THREE.MeshStandardMaterial({
+            color: lit ? 0x3a6b5f : 0x1a1c1e,
+            emissive: lit ? 0x4ca88c : 0x000000,
+            emissiveIntensity: lit ? 1.5 : 0,
+          }),
+        );
+        led.position.set(ledStart + (i / 5) * ledSpan, ledY, 0);
+        pivot.add(led);
+      }
+    }
+
+    if (options.style === 'welded') {
+      // Flush-bolted steel reinforcement cross-bars tightly bounded inside leaf width + corner weld brackets
+      const barLen = Math.min(w * 0.94, Math.hypot(w * 0.84, leafH * 0.34));
+      for (const rot of [0.36, -0.36]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(barLen, 0.055, 0.024), mats.rustedMetal);
+        bar.position.set(w / 2, leafH * 0.5, leafThick * 0.5 + 0.012);
+        bar.rotation.z = rot;
+        pivot.add(bar);
+      }
+      // Corner gusset plates welding the cross-bars solidly to the leaf
+      for (const gx of [w * 0.14, w * 0.86]) {
+        for (const gy of [leafH * 0.36, leafH * 0.64]) {
+          const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.028), mats.darkMetal);
+          gusset.position.set(gx, gy, leafThick * 0.5 + 0.012);
+          pivot.add(gusset);
+        }
+      }
+      const tape = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.065, 0.012), mats.hazardYellow);
+      tape.position.set(w / 2, leafH * 0.62, leafThick * 0.5 + 0.026);
+      tape.rotation.z = -0.04;
+      pivot.add(tape);
+    }
+
+    if (options.hasBlankPlaque) {
+      const plaque = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(0.16, w * 0.24), 0.07, 0.014),
+        mats.fabricPale,
+      );
+      plaque.position.set(w / 2, Math.min(1.66, leafH * 0.8), leafThick * 0.5 + 0.008);
+      pivot.add(plaque);
+    }
   }
 
   if (options.slitColor !== undefined) {
     const slit = new THREE.Mesh(
-      new THREE.PlaneGeometry(w * 0.94, 0.024),
+      new THREE.PlaneGeometry(w * 0.94, 0.022),
       new THREE.MeshBasicMaterial({ color: options.slitColor }),
     );
-    slit.position.set(0, 0.012, 0.04);
+    slit.userData.isDoorSlit = true;
+    slit.position.set(0, 0.016, frameDepth * 0.5 + 0.004);
     group.add(slit);
   }
 
@@ -289,53 +546,377 @@ export function createNightstandWithLamp(mats: LabMaterialLibrary): THREE.Group 
   return g;
 }
 
-/** 15-drawer steel archive cabinet (0.6 x 1.2 x 2.0m) with optional pulled drawer */
+/** Switches an archive cabinet between its closed model and fully-opened model */
+export function setArchiveCabinetOpen(cabinetGroup: THREE.Group, isOpen: boolean): void {
+  const closedModel = cabinetGroup.userData.cabinetClosedModel as THREE.Group | undefined;
+  const openModel = cabinetGroup.userData.cabinetOpenModel as THREE.Group | undefined;
+  if (closedModel) closedModel.visible = !isOpen;
+  if (openModel) openModel.visible = isOpen;
+  cabinetGroup.userData.cabinetIsOpen = isOpen;
+}
+
+/**
+ * Dual-model 15-drawer steel archive cabinet (1.18 x 2.0 x 0.58m):
+ *  - `closedModel` (ArchiveCabinetClosedModel): all 15 drawers flush shut, sealed top carton.
+ *  - `openModel`   (ArchiveCabinetOpenModel): hollow multi-cubby steel carcass with ALL 15 drawers
+ *    pulled out on steel glide rails and EVERY interior folder, ring binder, archive box, and top
+ *    storage carton flipped wide open exposing documents.
+ */
 export function createArchiveCabinet(
   mats: LabMaterialLibrary,
-  options?: { pulledDrawer?: number; tilted?: boolean },
+  options?: {
+    pulledDrawer?: number;
+    tilted?: boolean;
+    initialOpen?: boolean;
+    seed?: number;
+    hasTopBox?: boolean;
+    label?: string;
+  },
 ): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.0, 0.58), mats.darkMetal);
-  body.position.y = 1.0;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
+  g.name = 'ArchiveCabinet';
+  const seed = options?.seed ?? 17;
+  const hasTopBox = options?.hasTopBox !== false;
+  const initialOpen = Boolean(options?.initialOpen);
 
-  // Top bevel cap & blank plate
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.04, 0.62), mats.rustedMetal);
-  cap.position.y = 2.02;
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.02), mats.fabricPale);
-  plate.position.set(0, 1.88, 0.3);
-  g.add(cap, plate);
+  // Deterministic pseudo-random helper for organic staggered pull depths & document angles
+  const det = (idx: number, salt: number) => {
+    const raw = Math.sin((seed * 73.1 + idx * 19.7 + salt * 31.3) * 12.9898) * 43758.5453;
+    return raw - Math.floor(raw);
+  };
 
-  // 5 rows x 3 columns = 15 drawers
-  const dw = 0.34;
+  const tabMats = [mats.redValve, mats.concreteBlue, mats.hazardYellow];
+  const dw = 0.345;
   const dh = 0.31;
+
+  // Helper to attach anchored brass card-frame + U-shaped pull handle on a drawer faceplate
+  const addDrawerHardware = (parent: THREE.Group, x: number, y: number, faceFrontZ: number) => {
+    const cardFrame = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.044, 0.014), mats.brassMetal);
+    cardFrame.position.set(x, y + 0.055, faceFrontZ + 0.007);
+    const cardInsert = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.028, 0.016), mats.fabricPale);
+    cardInsert.position.set(x, y + 0.055, faceFrontZ + 0.008);
+
+    // Anchored U-pull handle: two side posts bolted flush to faceplate + cross bar
+    const handleBar = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.018, 0.016), mats.brassMetal);
+    handleBar.position.set(x, y - 0.032, faceFrontZ + 0.028);
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 0.024), mats.brassMetal);
+    postL.position.set(x - 0.05, y - 0.032, faceFrontZ + 0.012);
+    const postR = postL.clone();
+    postR.position.x = x + 0.05;
+    parent.add(cardFrame, cardInsert, handleBar, postL, postR);
+  };
+
+  // ============================================================================
+  // MODEL 1: CLOSED MODEL (未打開 — 所有抽屜與頂部檔案箱皆完全關閉)
+  // ============================================================================
+  const closedModel = new THREE.Group();
+  closedModel.name = 'ArchiveCabinetClosedModel';
+  closedModel.userData.cabinetModelVariant = 'closed';
+
+  const closedPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.08, 0.54), mats.rustedMetal);
+  closedPlinth.position.y = 0.04;
+  closedPlinth.receiveShadow = true;
+
+  const closedBody = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.92, 0.58), mats.darkMetal);
+  closedBody.position.y = 1.04;
+  closedBody.castShadow = true;
+  closedBody.receiveShadow = true;
+
+  const closedCap = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.04, 0.62), mats.rustedMetal);
+  closedCap.position.y = 2.02;
+  closedCap.castShadow = true;
+  closedCap.receiveShadow = true;
+
+  const closedPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.018), mats.fabricPale);
+  closedPlate.position.set(0, 1.9, 0.296);
+  closedModel.add(closedPlinth, closedBody, closedCap, closedPlate);
+
+  // 15 flush-shut drawers (5 rows x 3 columns)
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 3; c++) {
+      const cx = (c - 1) * 0.37;
+      const cy = 0.27 + r * 0.345;
+      const face = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, 0.026), mats.oliveDoor);
+      face.position.set(cx, cy, 0.298);
+      face.castShadow = true;
+      face.receiveShadow = true;
+      closedModel.add(face);
+      addDrawerHardware(closedModel, cx, cy, 0.311);
+    }
+  }
+
+  // Optional sealed cardboard archive carton on top cap
+  if (hasTopBox) {
+    const topX = det(seed, 1) > 0.5 ? -0.24 : 0.22;
+    const closedBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.34), mats.cardboardMat);
+    closedBox.position.set(topX, 2.16, -0.02);
+    closedBox.rotation.y = (det(seed, 2) - 0.5) * 0.16;
+    closedBox.castShadow = true;
+    closedBox.receiveShadow = true;
+    const lidSeam = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.012, 0.045), mats.brassMetal);
+    lidSeam.position.set(0, 0.122, 0);
+    closedBox.add(lidSeam);
+    closedModel.add(closedBox);
+  }
+
+  // ============================================================================
+  // MODEL 2: OPEN MODEL (打開 — 鏤空櫃體、全部 15 個抽屜拉開且內部所有卷宗/夾/盒全數開啟)
+  // ============================================================================
+  const openModel = new THREE.Group();
+  openModel.name = 'ArchiveCabinetOpenModel';
+  openModel.userData.cabinetModelVariant = 'open';
+
+  const openPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.08, 0.54), mats.rustedMetal);
+  openPlinth.position.y = 0.04;
+  openPlinth.receiveShadow = true;
+
+  // Hollow steel carcass (back + left + right + top cap + internal shelves & mullions)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.92, 0.04), mats.darkMetal);
+  backWall.position.set(0, 1.04, -0.27);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.92, 0.58), mats.darkMetal);
+  leftWall.position.set(-0.57, 1.04, 0);
+  leftWall.castShadow = true;
+  leftWall.receiveShadow = true;
+
+  const rightWall = leftWall.clone();
+  rightWall.position.x = 0.57;
+
+  const headerBar = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.15, 0.54), mats.darkMetal);
+  headerBar.position.set(0, 1.925, 0);
+
+  const openCap = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.04, 0.62), mats.rustedMetal);
+  openCap.position.y = 2.02;
+  openCap.castShadow = true;
+  openCap.receiveShadow = true;
+
+  const openPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.018), mats.fabricPale);
+  openPlate.position.set(0, 1.9, 0.278);
+
+  openModel.add(openPlinth, backWall, leftWall, rightWall, headerBar, openCap, openPlate);
+
+  // Internal horizontal shelves (4 dividers separating 5 rows) & vertical mullions (2 separating 3 cols)
+  for (let r = 0; r < 4; r++) {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.022, 0.52), mats.darkMetal);
+    shelf.position.set(0, 0.44 + r * 0.345, -0.01);
+    openModel.add(shelf);
+  }
+  for (const mx of [-0.185, 0.185]) {
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.84, 0.52), mats.darkMetal);
+    mullion.position.set(mx, 1.0, -0.01);
+    openModel.add(mullion);
+  }
+
+  // ALL 15 drawers pulled wide open with hollow trays, glide rails & opened contents inside EVERY drawer
+  const trayDepth = 0.44;
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 3; c++) {
       const idx = r * 3 + c;
-      const pulled = options?.pulledDrawer === idx;
-      const zOff = pulled ? 0.26 : 0.02;
-      const face = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, pulled ? 0.52 : 0.03), mats.steelBlast);
-      face.position.set((c - 1) * 0.37, 0.24 + r * 0.35, 0.29 + (pulled ? 0.02 : 0) + (pulled ? 0.12 : 0));
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.03), mats.brassMetal);
-      handle.position.set(face.position.x, face.position.y, 0.31 + zOff);
-      g.add(face, handle);
-      if (pulled) {
-        const paperStack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.36), mats.paper);
-        paperStack.position.set(face.position.x, face.position.y + 0.03, face.position.z);
-        g.add(paperStack);
+      const cx = (c - 1) * 0.37;
+      const cy = 0.27 + r * 0.345;
+      // Eye-level rows pull slightly further; all 15 drawers clearly extended (0.22m..0.35m)
+      const rowBonus = r === 2 || r === 3 ? 0.055 : r === 1 ? 0.03 : 0;
+      const pullDist = 0.22 + rowBonus + det(idx, 3) * 0.075;
+
+      const drawerGroup = new THREE.Group();
+      drawerGroup.name = `OpenDrawer_${r}_${c}`;
+      drawerGroup.userData.isOpenDrawer = true;
+      drawerGroup.userData.hasOpenedContents = true;
+      drawerGroup.userData.pullDistance = pullDist;
+      drawerGroup.position.set(cx, cy, 0.29 + pullDist);
+
+      // Front drawer faceplate + anchored brass label & handle
+      const face = new THREE.Mesh(new THREE.BoxGeometry(dw, dh, 0.024), mats.oliveDoor);
+      face.position.set(0, 0, 0);
+      face.castShadow = true;
+      face.receiveShadow = true;
+      drawerGroup.add(face);
+      addDrawerHardware(drawerGroup, 0, 0, 0.012);
+
+      // Hollow open-top steel drawer tray extending back into cabinet carcass
+      const trayBottom = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.018, trayDepth), mats.darkMetal);
+      trayBottom.position.set(0, -0.132, -trayDepth * 0.5 - 0.01);
+      const trayLeft = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.2, trayDepth), mats.oliveDoor);
+      trayLeft.position.set(-0.15, -0.035, -trayDepth * 0.5 - 0.01);
+      const trayRight = trayLeft.clone();
+      trayRight.position.x = 0.15;
+      const trayBack = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.2, 0.018), mats.darkMetal);
+      trayBack.position.set(0, -0.035, -trayDepth - 0.01);
+
+      // Steel telescopic slide rails anchored back into carcass
+      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.024, trayDepth + 0.12), mats.rustedMetal);
+      railL.position.set(-0.162, -0.06, -trayDepth * 0.5 - 0.06);
+      const railR = railL.clone();
+      railR.position.x = 0.162;
+
+      drawerGroup.add(trayBottom, trayLeft, trayRight, trayBack, railL, railR);
+
+      // Interior opened archive items (every single drawer has all interior objects in OPEN state!)
+      const contentVariant = (idx + seed) % 3;
+      const tabMat = tabMats[(idx + seed) % tabMats.length];
+
+      if (contentVariant === 0) {
+        // Variant 0: Fanned-open manila hanging file folders with protruding loose sheets
+        for (let f = 0; f < 4; f++) {
+          const zPos = -0.08 - f * 0.082;
+          const openAngle = -0.28 + f * 0.19;
+          const folderLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.275, 0.23, 0.012), mats.cardboardMat);
+          folderLeaf.position.set((det(idx, 10 + f) - 0.5) * 0.018, 0.022, zPos);
+          folderLeaf.rotation.x = openAngle;
+          drawerGroup.add(folderLeaf);
+
+          const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.245, 0.006), mats.paper);
+          sheet.position.set((det(idx, 20 + f) - 0.5) * 0.024, 0.044, zPos + 0.012);
+          sheet.rotation.x = openAngle + 0.08;
+          sheet.rotation.z = (det(idx, 30 + f) - 0.5) * 0.14;
+          drawerGroup.add(sheet);
+        }
+        // Colored classification tab marker poking above the open folders
+        const tab = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.04, 0.008), tabMat);
+        tab.position.set(-0.07 + (c - 1) * 0.03, 0.15, -0.14);
+        drawerGroup.add(tab);
+      } else if (contentVariant === 1) {
+        // Variant 1: Hardcover archival binder/dossier split wide open with fanned cream pages
+        const coverBack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.23, 0.014), mats.leatherOld);
+        coverBack.position.set(0, 0.012, -0.25);
+        coverBack.rotation.x = -0.38;
+        const coverFront = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.23, 0.014), mats.leatherOld);
+        coverFront.position.set(0, 0.012, -0.12);
+        coverFront.rotation.x = 0.36;
+
+        const fannedPagesA = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.235, 0.02), mats.paper);
+        fannedPagesA.position.set(0, 0.036, -0.21);
+        fannedPagesA.rotation.x = -0.2;
+        const fannedPagesB = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.235, 0.02), mats.paper);
+        fannedPagesB.position.set(0.01, 0.04, -0.155);
+        fannedPagesB.rotation.x = 0.18;
+
+        // Curled page draping over front rim of the open drawer
+        const spilledSheet = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.008, 0.14), mats.paper);
+        spilledSheet.position.set((det(idx, 40) - 0.5) * 0.04, 0.156, -0.02);
+        spilledSheet.rotation.x = 0.34;
+        spilledSheet.rotation.y = (det(idx, 41) - 0.5) * 0.32;
+
+        const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.045, 0.008), tabMat);
+        ribbon.position.set(0.08, 0.15, -0.19);
+
+        drawerGroup.add(coverBack, coverFront, fannedPagesA, fannedPagesB, spilledSheet, ribbon);
+      } else {
+        // Variant 2: Inner archive card box with hinged lid flipped wide open exposing index cards & envelopes
+        const innerBoxBody = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.14, 0.26), mats.cardboardMat);
+        innerBoxBody.position.set(0, -0.048, -0.18);
+
+        // Hinged box lid flipped wide open backward
+        const openLid = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.014, 0.24), mats.cardboardMat);
+        openLid.position.set(0, 0.11, -0.32);
+        openLid.rotation.x = -1.18;
+
+        // Standing index cards & opened envelopes protruding out of the open box
+        for (let k = 0; k < 3; k++) {
+          const card = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.185, 0.014), mats.paper);
+          card.position.set((k - 1) * 0.012, 0.048 + k * 0.008, -0.11 - k * 0.068);
+          card.rotation.x = -0.14 + k * 0.16;
+          card.rotation.z = (det(idx, 50 + k) - 0.5) * 0.12;
+          drawerGroup.add(card);
+        }
+        const tab = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.04, 0.008), tabMat);
+        tab.position.set(0.05, 0.15, -0.15);
+
+        drawerGroup.add(innerBoxBody, openLid, tab);
       }
+
+      openModel.add(drawerGroup);
     }
   }
+
+  // Optional top archive box in OPEN state: hollow walls, 4 flaps folded wide open, folders poking out!
+  if (hasTopBox) {
+    const topX = det(seed, 1) > 0.5 ? -0.24 : 0.22;
+    const openTopBox = new THREE.Group();
+    openTopBox.name = 'OpenTopArchiveBox';
+    openTopBox.position.set(topX, 2.04, -0.02);
+    openTopBox.rotation.y = (det(seed, 2) - 0.5) * 0.16;
+
+    const bw = 0.46;
+    const bh = 0.23;
+    const bd = 0.34;
+    const t = 0.016;
+    const bBottom = new THREE.Mesh(new THREE.BoxGeometry(bw, t, bd), mats.cardboardMat);
+    bBottom.position.y = t * 0.5;
+    const bFront = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, t), mats.cardboardMat);
+    bFront.position.set(0, bh * 0.5, bd * 0.5 - t * 0.5);
+    const bBack = bFront.clone();
+    bBack.position.z = -bd * 0.5 + t * 0.5;
+    const bLeft = new THREE.Mesh(new THREE.BoxGeometry(t, bh, bd), mats.cardboardMat);
+    bLeft.position.set(-bw * 0.5 + t * 0.5, bh * 0.5, 0);
+    const bRight = bLeft.clone();
+    bRight.position.x = bw * 0.5 - t * 0.5;
+
+    // 4 cardboard flaps folded wide open outward
+    const flapF = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.012, bd * 0.45), mats.cardboardMat);
+    flapF.position.set(0, bh + 0.025, bd * 0.5 + 0.06);
+    flapF.rotation.x = 0.92;
+    const flapB = flapF.clone();
+    flapB.position.set(0, bh + 0.025, -bd * 0.5 - 0.06);
+    flapB.rotation.x = -0.92;
+    const flapL = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.36, 0.012, bd * 0.92), mats.cardboardMat);
+    flapL.position.set(-bw * 0.5 - 0.055, bh + 0.02, 0);
+    flapL.rotation.z = -0.88;
+    const flapR = flapL.clone();
+    flapR.position.set(bw * 0.5 + 0.055, bh + 0.02, 0);
+    flapR.rotation.z = 0.88;
+
+    // Fanned-open folders & loose files sticking out of the open top box
+    const topFolder1 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.02), mats.leatherOld);
+    topFolder1.position.set(-0.04, 0.16, -0.04);
+    topFolder1.rotation.x = -0.22;
+    topFolder1.rotation.z = 0.12;
+    const topPapers = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.03), mats.paper);
+    topPapers.position.set(0.03, 0.18, 0.02);
+    topPapers.rotation.x = 0.18;
+    topPapers.rotation.z = -0.09;
+
+    openTopBox.add(
+      bBottom,
+      bFront,
+      bBack,
+      bLeft,
+      bRight,
+      flapF,
+      flapB,
+      flapL,
+      flapR,
+      topFolder1,
+      topPapers,
+    );
+    openModel.add(openTopBox);
+  }
+
+  g.add(closedModel, openModel);
+
+  // Store dual-model metadata & exact local collider dimensions
+  g.userData.isArchiveCabinet = true;
+  g.userData.cabinetClosedModel = closedModel;
+  g.userData.cabinetOpenModel = openModel;
+  g.userData.cabinetLabel = options?.label ?? '鋼製十五屜檔案櫃';
+  g.userData.closedHalfSize = [0.60, 0.30];
+  g.userData.openExtraFrontZ = 0.36;
+
+  setArchiveCabinetOpen(g, initialOpen);
+
   if (options?.tilted) g.rotation.z = 0.04;
-  addContactShadow(g, mats, 1.4, 0.85, 0.52);
+  addContactShadow(g, mats, 1.4, 0.92, 0.52);
   return g;
 }
 
 /** 2.2m steel grille hiding locker with interior hook & hanging coat */
 export function createHidingLocker(mats: LabMaterialLibrary): THREE.Group {
   const g = new THREE.Group();
+  g.name = 'HidingLocker';
+  g.userData.isSolidObstacle = true;
+  g.userData.colliderHalfSize = [0.43, 0.37];
   const back = new THREE.Mesh(new THREE.BoxGeometry(0.84, 2.2, 0.06), mats.darkMetal);
   back.position.set(0, 1.1, -0.35);
   const left = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, 0.72), mats.darkMetal);
@@ -870,40 +1451,96 @@ export function buildRoomShell(options: {
   ceilingMat: THREE.Material;
 }): THREE.Group {
   const g = new THREE.Group();
+  g.userData.isRoomShell = true;
   const { width: w, depth: d, height: h } = options;
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), options.floorMat);
+  const makePlane = (pw: number, ph: number) => {
+    const geo = new THREE.PlaneGeometry(pw, ph);
+    geo.setAttribute('uv2', geo.attributes.uv);
+    return geo;
+  };
+
+  const floor = new THREE.Mesh(makePlane(w, d), options.floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
+  floor.userData.isRoomShell = true;
   g.add(floor);
 
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), options.ceilingMat);
+  const ceiling = new THREE.Mesh(makePlane(w, d), options.ceilingMat);
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = h;
+  ceiling.receiveShadow = true;
+  ceiling.userData.isRoomShell = true;
   g.add(ceiling);
 
-  const north = new THREE.Mesh(new THREE.PlaneGeometry(w, h), options.northMat);
+  const north = new THREE.Mesh(makePlane(w, h), options.northMat);
   north.position.set(0, h / 2, -d / 2);
   north.receiveShadow = true;
+  north.userData.isRoomShell = true;
+  north.userData.wallSide = 'north';
+  north.userData.wallSpan = w;
+  north.userData.wallHeight = h;
+  north.userData.wallCoord = -d / 2;
   g.add(north);
 
-  const south = new THREE.Mesh(new THREE.PlaneGeometry(w, h), options.southMat);
+  const south = new THREE.Mesh(makePlane(w, h), options.southMat);
   south.rotation.y = Math.PI;
   south.position.set(0, h / 2, d / 2);
   south.receiveShadow = true;
+  south.userData.isRoomShell = true;
+  south.userData.wallSide = 'south';
+  south.userData.wallSpan = w;
+  south.userData.wallHeight = h;
+  south.userData.wallCoord = d / 2;
   g.add(south);
 
-  const east = new THREE.Mesh(new THREE.PlaneGeometry(d, h), options.eastMat);
+  const east = new THREE.Mesh(makePlane(d, h), options.eastMat);
   east.rotation.y = -Math.PI / 2;
   east.position.set(w / 2, h / 2, 0);
   east.receiveShadow = true;
+  east.userData.isRoomShell = true;
+  east.userData.wallSide = 'east';
+  east.userData.wallSpan = d;
+  east.userData.wallHeight = h;
+  east.userData.wallCoord = w / 2;
   g.add(east);
 
-  const west = new THREE.Mesh(new THREE.PlaneGeometry(d, h), options.westMat);
+  const west = new THREE.Mesh(makePlane(d, h), options.westMat);
   west.rotation.y = Math.PI / 2;
   west.position.set(-w / 2, h / 2, 0);
   west.receiveShadow = true;
+  west.userData.isRoomShell = true;
+  west.userData.wallSide = 'west';
+  west.userData.wallSpan = d;
+  west.userData.wallHeight = h;
+  west.userData.wallCoord = -w / 2;
   g.add(west);
+
+  // Subtle architectural crevice ambient occlusion bands along floor-wall & ceiling-wall perimeters
+  const aoStripMat = new THREE.MeshBasicMaterial({
+    color: 0x050608,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const bandD = Math.min(0.32, Math.min(w, d) * 0.12);
+  const addPerimBand = (y: number, rotX: number) => {
+    const nb = new THREE.Mesh(new THREE.PlaneGeometry(w, bandD), aoStripMat);
+    nb.rotation.x = rotX;
+    nb.position.set(0, y, -d / 2 + bandD / 2);
+    const sb = nb.clone();
+    sb.position.z = d / 2 - bandD / 2;
+    const eb = new THREE.Mesh(new THREE.PlaneGeometry(bandD, Math.max(0.1, d - bandD * 2)), aoStripMat);
+    eb.rotation.x = rotX;
+    eb.position.set(w / 2 - bandD / 2, y, 0);
+    const wb = eb.clone();
+    wb.position.x = -w / 2 + bandD / 2;
+    g.add(nb, sb, eb, wb);
+  };
+  addPerimBand(0.005, -Math.PI / 2);
+  addPerimBand(h - 0.005, Math.PI / 2);
 
   return g;
 }

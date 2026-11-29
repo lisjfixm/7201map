@@ -635,6 +635,7 @@ export function buildZ19(mats: LabMaterialLibrary): BuiltZoneResult {
   );
   archGlow.rotation.y = -Math.PI / 2;
   archGlow.position.set(len / 2 - 0.04, 1.25, 0);
+  archGlow.userData.isPortalOccluder = true;
   group.add(terminal, archGlow);
 
   addInstancedZoneClutter(group, mats, { minX: -28, maxX: 26, minZ: -1.35, maxZ: 1.35 }, 1920, {
@@ -683,6 +684,8 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
   const h = 4.5;
 
   // Octagonal shell (floor, ceiling, 8 carved peeling plaster walls)
+  const shell = new THREE.Group();
+  shell.userData.isRoomShell = true;
   const floor = new THREE.Mesh(new THREE.CircleGeometry(radius, 8), mats.terrazzoFloor);
   floor.rotation.x = -Math.PI / 2;
   floor.rotation.z = Math.PI / 8;
@@ -691,9 +694,15 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
   ceil.rotation.x = Math.PI / 2;
   ceil.rotation.z = Math.PI / 8;
   ceil.position.y = h;
-  group.add(floor, ceil);
+  shell.add(floor, ceil);
 
   const sideLen = 2 * radius * Math.sin(Math.PI / 8);
+  const cardinalByIndex: Partial<Record<number, 'south' | 'east' | 'north' | 'west'>> = {
+    0: 'south',
+    2: 'east',
+    4: 'north',
+    6: 'west',
+  };
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2;
     const dist = radius * Math.cos(Math.PI / 8);
@@ -701,8 +710,20 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
     wall.position.set(Math.sin(angle) * dist, h / 2, Math.cos(angle) * dist);
     wall.rotation.y = angle + Math.PI;
     wall.receiveShadow = true;
-    group.add(wall);
+    wall.userData.isRoomShell = true;
+    const cSide = cardinalByIndex[i];
+    if (cSide) {
+      // Exact canonical orientation matching buildRoomShell so carveRoomWallOpenings carves seamlessly
+      wall.rotation.y =
+        cSide === 'north' ? 0 : cSide === 'south' ? Math.PI : cSide === 'east' ? -Math.PI / 2 : Math.PI / 2;
+      wall.userData.wallSide = cSide;
+      wall.userData.wallSpan = sideLen + 0.05;
+      wall.userData.wallHeight = h;
+      wall.userData.wallCoord = cSide === 'north' || cSide === 'west' ? -dist : dist;
+    }
+    shell.add(wall);
   }
+  group.add(shell);
 
   // Stone arch doorway frame at +Z (south/entry camera side)
   const archLeft = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.4, 0.35), mats.concrete);

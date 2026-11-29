@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ScalePreset } from '../../data/laboratoryData';
 import type { LabMaterialLibrary } from '../materials';
 import {
   addContactShadow,
@@ -174,7 +175,7 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
     ambientIntensity: 0.35,
     pickables: [],
     animate: (elapsed, _delta, loopLevel) => {
-      lampLight.intensity = (4.1 + Math.sin(elapsed * 2.8) * 0.08) * (1 - (loopLevel - 1) * 0.08);
+      lampLight.intensity = (2.25 + Math.sin(elapsed * 2.8) * 0.06) * (1 - (loopLevel - 1) * 0.08);
       dust.position.y = Math.sin(elapsed * 0.4) * 0.04;
     },
   };
@@ -232,9 +233,11 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
       voidBox.position.y = 0.98;
       breach.add(voidBox);
       for (let r = 0; r < 5; r++) {
-        const rebar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.82, 6), mats.rustedMetal);
-        rebar.rotation.z = Math.PI / 2 + (r % 2 === 0 ? 0.18 : -0.14);
-        rebar.position.set(0, 0.35 + r * 0.36, 0.06);
+        // Short jagged rebar stubs protruding from the left/right masonry edges without blocking the doorway center
+        const edgeSign = r % 2 === 0 ? -1 : 1;
+        const rebar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), mats.rustedMetal);
+        rebar.rotation.z = Math.PI / 2 + edgeSign * 0.22;
+        rebar.position.set(edgeSign * 0.43, 0.36 + r * 0.36, 0.05);
         breach.add(rebar);
       }
       group.add(breach);
@@ -335,12 +338,234 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
   };
 }
 
-/** Z03: B1→B0 Switchback Stairwell */
-export function buildZ03(mats: LabMaterialLibrary): BuiltZoneResult {
+/**
+ * Z03: B1→B0 Stairwell (constant 3.6 × 6.2 m shaft footprint across all loops; height & storeys scale per loop)
+ * - F0 (Loop 1): Straight single-flight staircase (no turn, 12 steps, 4.8 m height)
+ * - A  (Loop 2): 1-storey switchback (2 flights = 24 steps, 7.0 m height)
+ * - B  (Loop 3): 2-storey switchback (4 flights = 48 steps, 11.3 m height)
+ * - C  (Loop 4-5): 4-storey switchback (8 flights = 96 steps, 20.0 m height)
+ */
+export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 3.6;
   const d = 6.2;
-  const h = 6.4;
+
+  const stepsPerFlight = 12;
+  const stepRise = 0.18;
+  const stepRun = 0.26;
+  const flightRise = stepsPerFlight * stepRise; // 2.16 m
+  const flightRun = stepsPerFlight * stepRun; // 3.12 m (z: +1.56 to -1.56)
+  const storeyRise = flightRise * 2; // 4.32 m
+  const landingDepth = (d - flightRun) / 2; // 1.54 m
+  const slabThick = 0.22;
+  const headroom = 2.68;
+
+  const slopeLen = Math.hypot(flightRun, flightRise);
+  const slopeAngle = Math.atan2(flightRise, flightRun);
+  const railGeo = new THREE.CylinderGeometry(0.026, 0.026, slopeLen + 0.12, 8);
+  railGeo.rotateX(Math.PI / 2); // Align cylinder along local Z so rotation.x = ±slopeAngle matches flights
+
+  const addStencilledUpArrow = (x: number, y: number, z: number, rotY = 0, bars = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 0.016), mats.darkMetal);
+    stem.position.set(0, -0.04, 0);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.32, 3), mats.darkMetal);
+    head.position.set(0, 0.34, 0);
+    g.add(stem, head);
+    // Pure geometric floor-level bar indicators (zero text)
+    for (let b = 0; b < bars; b++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.016), mats.hazardYellow);
+      bar.position.set(0, -0.4 - b * 0.09, 0);
+      g.add(bar);
+    }
+    group.add(g);
+  };
+
+  const redLights: THREE.PointLight[] = [];
+
+  // =========================================================================
+  // LOOP 1 (F0): Straight single-flight concrete staircase (zero turn!)
+  // =========================================================================
+  if (scalePreset === 'F0') {
+    const h = 4.8; // topY 2.16 + headroom 2.64
+    const flightW = 1.96;
+
+    group.add(
+      buildRoomShell({
+        width: w,
+        depth: d,
+        height: h,
+        northMat: mats.concrete,
+        southMat: mats.concrete,
+        eastMat: mats.concrete,
+        westMat: mats.concrete,
+        floorMat: mats.terrazzoFloor,
+        ceilingMat: mats.concrete,
+      }),
+    );
+
+    // Straight single flight ascending north (centered at x = 0, z: +1.56 → -1.56, y: 0 → 2.16)
+    const stepGeo = new THREE.BoxGeometry(flightW, stepRise, stepRun + 0.03);
+    const nosingGeo = new THREE.BoxGeometry(flightW - 0.04, 0.018, 0.045);
+    const stepInst = new THREE.InstancedMesh(stepGeo, mats.concrete, stepsPerFlight);
+    const nosingInst = new THREE.InstancedMesh(nosingGeo, mats.hazardYellow, stepsPerFlight);
+    stepInst.castShadow = true;
+    stepInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < stepsPerFlight; i++) {
+      const sy = (i + 0.5) * stepRise;
+      const sz = flightRun / 2 - (i + 0.5) * stepRun;
+      dummy.position.set(0, sy, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      stepInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(0, (i + 1) * stepRise + 0.008, flightRun / 2 - i * stepRun - 0.025);
+      dummy.updateMatrix();
+      nosingInst.setMatrixAt(i, dummy.matrix);
+    }
+    stepInst.instanceMatrix.needsUpdate = true;
+    nosingInst.instanceMatrix.needsUpdate = true;
+    stepInst.computeBoundingSphere();
+    nosingInst.computeBoundingSphere();
+    group.add(stepInst, nosingInst);
+
+    // Solid inclined concrete soffit slab beneath straight flight
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(flightW, 0.18, slopeLen), mats.concrete);
+    soffit.position.set(0, flightRise / 2 - 0.12, 0);
+    soffit.rotation.x = slopeAngle;
+    soffit.receiveShadow = true;
+    group.add(soffit);
+
+    // Solid cast-concrete side cheek ledges flanking the straight flight flush to east/west walls
+    const cheekW = (w - flightW) / 2; // 0.82 m each side
+    for (const side of [-1, 1]) {
+      const cx = side * (flightW / 2 + cheekW / 2);
+      // Solid concrete step cheek plinth rising to landing level along the side
+      const sideBase = new THREE.Mesh(new THREE.BoxGeometry(cheekW - 0.02, 0.42, flightRun + 0.1), mats.concrete);
+      sideBase.position.set(cx, 0.21, 0);
+      sideBase.receiveShadow = true;
+      group.add(sideBase);
+
+      // Sloped concrete stringer curb bordering the steps
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, slopeLen + 0.1), mats.concrete);
+      curb.position.set(side * (flightW / 2 + 0.07), flightRise / 2 + 0.12, 0);
+      curb.rotation.x = slopeAngle;
+      group.add(curb);
+
+      // Rusted stainless handrail + balusters along both sides of the straight flight
+      const rail = new THREE.Mesh(railGeo, mats.rustedMetal);
+      rail.position.set(side * (flightW / 2 + 0.07), flightRise / 2 + 0.96, 0);
+      rail.rotation.x = slopeAngle;
+      group.add(rail);
+
+      for (let p = 0; p < 5; p++) {
+        const t = p / 4;
+        const pz = flightRun / 2 - t * flightRun;
+        const py = t * flightRise;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6), mats.rustedMetal);
+        post.position.set(side * (flightW / 2 + 0.07), py + 0.5, pz);
+        group.add(post);
+      }
+
+      // Vertical utility conduit along outer side walls
+      const vPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, h - 0.2, 8), mats.rustedMetal);
+      vPipe.position.set(side * (w / 2 - 0.12), h / 2, -0.4);
+      group.add(vPipe);
+    }
+
+    // North top landing flush against north, east, and west walls (yTop = 2.16)
+    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, slabThick, landingDepth), mats.terrazzoFloor);
+    topLanding.position.set(0, flightRise - slabThick / 2, -d / 2 + landingDepth / 2);
+    topLanding.receiveShadow = true;
+    group.add(topLanding);
+
+    // Side guardrails along the left/right edges of the top landing flanking the straight flight
+    for (const side of [-1, 1]) {
+      const guardSpan = cheekW - 0.06;
+      const gx = side * (w / 2 - guardSpan / 2 - 0.02);
+      const guardBar = new THREE.Mesh(new THREE.BoxGeometry(guardSpan, 0.045, 0.045), mats.rustedMetal);
+      guardBar.position.set(gx, flightRise + 0.94, -flightRun / 2 - 0.03);
+      const midPost = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.94, 6), mats.rustedMetal);
+      midPost.position.set(gx, flightRise + 0.47, -flightRun / 2 - 0.03);
+      group.add(guardBar, midPost);
+    }
+
+    // Concrete support wall under the north landing front face
+    const landingUnder = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, flightRise - slabThick, 0.18), mats.concrete);
+    landingUnder.position.set(0, (flightRise - slabThick) / 2, -flightRun / 2 - 0.09);
+    group.add(landingUnder);
+
+    // B0 Steel Door flush on north wall directly ahead at top of straight flight
+    const topDoor = createDoorAssembly(mats, { style: 'steel', slitColor: 0xdff0ff });
+    topDoor.position.set(0, flightRise, -d / 2 + 0.06);
+    group.add(topDoor);
+
+    // North wall fixtures flanking B0 door
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.58, 0.16), mats.darkMetal);
+    box.position.set(-1.18, flightRise + 1.15, -d / 2 + 0.09);
+    const redLamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.12, 0.09),
+      new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff3b30, emissiveIntensity: 2.2 }),
+    );
+    redLamp.position.set(1.16, flightRise + 1.72, -d / 2 + 0.08);
+    group.add(box, redLamp);
+    addStencilledUpArrow(-1.18, flightRise + 1.92, -d / 2 + 0.02, 0, 1);
+
+    // Abandoned cardboard box & fire extinguisher on north landing
+    const carton = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.4), mats.woodWorn);
+    carton.position.set(-1.32, flightRise + 0.18, -2.52);
+    carton.rotation.y = 0.24;
+    const ext = createFireExtinguisher(mats);
+    ext.position.set(1.36, flightRise, -2.62);
+    group.add(carton, ext);
+
+    // Overhead conduit pipe running along ceiling
+    const ceilPipe = createInsulatedPipe(mats, d - 0.4, false);
+    ceilPipe.rotation.y = Math.PI / 2;
+    ceilPipe.position.set(-1.25, h - 0.22, 0);
+    group.add(ceilPipe);
+
+    addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 1.5, minZ: 1.7, maxZ: 2.95 }, 303, {
+      papers: 18,
+      rubble: 24,
+      scuffs: 18,
+    });
+
+    const redLight = new THREE.PointLight(0xff3b30, 3.6, 8.0, 1.6);
+    redLight.position.set(1.05, flightRise + 1.55, -2.45);
+    redLights.push(redLight);
+
+    const topCold = new THREE.SpotLight(0xd9eeff, 8.5, 11.5, Math.PI / 3.1, 0.5, 1.35);
+    topCold.position.set(0, flightRise + 1.85, -2.65);
+    topCold.target.position.set(0, 0.35, 1.8);
+    const hemi = new THREE.HemisphereLight(0x3a4859, 0x1c1414, 0.42);
+    group.add(redLight, topCold, topCold.target, hemi);
+
+    return {
+      group,
+      backgroundColor: 0x0a0b0d,
+      fogColor: 0x0d0e11,
+      baseFogDensity: 0.044,
+      ambientColor: 0x1a1a22,
+      ambientIntensity: 0.35,
+      pickables: [],
+      animate: (elapsed) => {
+        redLight.intensity = 3.4 + Math.sin(elapsed * 2.2) * 0.35;
+      },
+    };
+  }
+
+  // =========================================================================
+  // LOOP 2 (A = 1 storey), LOOP 3 (B = 2 storeys), LOOP 4-5 (C = 4 storeys)
+  // Exact same 3.6 × 6.2 m shaft footprint; only vertical storeys increase!
+  // =========================================================================
+  const storeys = scalePreset === 'A' ? 1 : scalePreset === 'B' ? 2 : 4;
+  const topY = storeys * storeyRise; // 4.32, 8.64, or 17.28 m
+  const h = Math.round((topY + headroom) * 10) / 10; // 7.0, 11.3, or 20.0 m
 
   group.add(
     buildRoomShell({
@@ -356,109 +581,265 @@ export function buildZ03(mats: LabMaterialLibrary): BuiltZoneResult {
     }),
   );
 
-  // Flight 1 (west side, 12 steps ascending north)
-  for (let i = 0; i < 12; i++) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.32), mats.concrete);
-    step.position.set(-0.9, 0.09 + i * 0.18, 2.2 - i * 0.29);
-    step.castShadow = true;
-    step.receiveShadow = true;
-    const nosing = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.018, 0.045), mats.hazardYellow);
-    nosing.position.set(-0.9, 0.185 + i * 0.18, 2.34 - i * 0.29);
-    group.add(step, nosing);
-  }
+  // Horizontal X layout inside 3.6m shaft:
+  // West flight: [-1.80, -0.18] (width 1.62, center -0.99)
+  // Central stairwell eye: [-0.18, +0.18] (width 0.36)
+  // East flight: [+0.18, +1.80] (width 1.62, center +0.99)
+  const flightW = 1.62;
+  const westX = -0.99;
+  const eastX = 0.99;
+  const totalSteps = storeys * 2 * stepsPerFlight;
+  const totalBalusters = storeys * 2 * 5;
 
-  // Mid landing (north end, 2.4m deep)
-  const landing = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.22, 2.1), mats.terrazzoFloor);
-  landing.position.set(0, 2.16, -2.05);
-  landing.receiveShadow = true;
-  group.add(landing);
+  const stepGeo = new THREE.BoxGeometry(flightW, stepRise, stepRun + 0.03);
+  const nosingGeo = new THREE.BoxGeometry(flightW - 0.04, 0.018, 0.045);
+  const balusterGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.92, 6);
 
-  // Flight 2 (east side, 12 steps ascending south to B0 landing)
-  for (let i = 0; i < 12; i++) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.32), mats.concrete);
-    step.position.set(0.9, 2.34 + i * 0.18, -1.0 + i * 0.29);
-    step.castShadow = true;
-    step.receiveShadow = true;
-    const nosing = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.018, 0.045), mats.hazardYellow);
-    nosing.position.set(0.9, 2.435 + i * 0.18, -1.14 + i * 0.29);
-    group.add(step, nosing);
-  }
+  const stepInst = new THREE.InstancedMesh(stepGeo, mats.concrete, totalSteps);
+  const nosingInst = new THREE.InstancedMesh(nosingGeo, mats.hazardYellow, totalSteps);
+  const balusterInst = new THREE.InstancedMesh(balusterGeo, mats.rustedMetal, totalBalusters);
+  stepInst.castShadow = true;
+  stepInst.receiveShadow = true;
 
-  // Upper landing & B0 door leaking cold white light
-  const topLanding = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.22, 1.4), mats.terrazzoFloor);
-  topLanding.position.set(0.9, 4.42, 2.4);
-  group.add(topLanding);
+  const dummy = new THREE.Object3D();
+  let stepIdx = 0;
+  let balIdx = 0;
 
-  const topDoor = createDoorAssembly(mats, { style: 'steel', slitColor: 0xdff0ff });
-  topDoor.rotation.y = Math.PI;
-  topDoor.position.set(0.9, 4.53, d / 2 - 0.06);
-  group.add(topDoor);
-
-  // Center rusted stainless handrail + central shaft wall
-  const rail1 = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 4.2, 8), mats.rustedMetal);
-  rail1.position.set(-0.08, 1.85, 0.45);
-  rail1.rotation.x = 0.56;
-  const rail2 = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 4.2, 8), mats.rustedMetal);
-  rail2.position.set(0.08, 3.95, 0.45);
-  rail2.rotation.x = -0.56;
-  group.add(rail1, rail2);
-
-  // Landing wall: half-open distribution box + red emergency lamp + stencilled up-arrow
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.58, 0.16), mats.darkMetal);
-  box.position.set(-0.85, 3.35, -d / 2 + 0.1);
-  const redLamp = new THREE.Mesh(
-    new THREE.BoxGeometry(0.26, 0.12, 0.09),
-    new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff3b30, emissiveIntensity: 2.2 }),
-  );
-  redLamp.position.set(0.6, 3.7, -d / 2 + 0.08);
-  // Stencilled up-arrow (pure geometry)
-  const arrowStem = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.015), mats.darkMetal);
-  arrowStem.position.set(0.0, 3.15, -d / 2 + 0.02);
-  const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.34, 3), mats.darkMetal);
-  arrowHead.position.set(0.0, 3.55, -d / 2 + 0.02);
-  group.add(box, redLamp, arrowStem, arrowHead);
-
-  // Abandoned cardboard box on landing
-  const carton = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.42), mats.woodWorn);
-  carton.position.set(-1.35, 2.46, -2.55);
-  carton.rotation.y = 0.25;
-  group.add(carton);
-
-  addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 1.5, minZ: -2.8, maxZ: 2.8 }, 303, {
-    papers: 26,
-    rubble: 36,
-    scuffs: 24,
+  const redLampMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b30,
+    emissive: 0xff3b30,
+    emissiveIntensity: 2.2,
   });
 
-  // Lighting
-  const redLight = new THREE.PointLight(0xff3b30, 3.8, 7.5, 1.7);
-  redLight.position.set(0.5, 3.5, -2.6);
-  const topCold = new THREE.SpotLight(0xd9eeff, 7.5, 11, Math.PI / 3.4, 0.55, 1.4);
-  topCold.position.set(0.9, 5.4, 2.6);
-  topCold.target.position.set(-0.2, 2.2, -1.6);
-  const hemi = new THREE.HemisphereLight(0x3a4859, 0x1c1414, 0.38);
-  group.add(redLight, topCold, topCold.target, hemi);
+  for (let s = 0; s < storeys; s++) {
+    const baseY = s * storeyRise;
+    const midY = baseY + flightRise;
+    const nextY = baseY + storeyRise;
+
+    // --- Flight A: West side ascending north (z: +1.56 → -1.56, y: baseY → midY) ---
+    for (let i = 0; i < stepsPerFlight; i++) {
+      const sy = baseY + (i + 0.5) * stepRise;
+      const sz = flightRun / 2 - (i + 0.5) * stepRun;
+      dummy.position.set(westX, sy, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      stepInst.setMatrixAt(stepIdx, dummy.matrix);
+
+      dummy.position.set(westX, baseY + (i + 1) * stepRise + 0.008, flightRun / 2 - i * stepRun - 0.025);
+      dummy.updateMatrix();
+      nosingInst.setMatrixAt(stepIdx, dummy.matrix);
+      stepIdx++;
+    }
+
+    const soffitA = new THREE.Mesh(new THREE.BoxGeometry(flightW, 0.18, slopeLen), mats.concrete);
+    soffitA.position.set(westX, baseY + flightRise / 2 - 0.12, 0);
+    soffitA.rotation.x = slopeAngle;
+    soffitA.receiveShadow = true;
+    group.add(soffitA);
+
+    const railA = new THREE.Mesh(railGeo, mats.rustedMetal);
+    railA.position.set(-0.22, baseY + flightRise / 2 + 0.94, 0);
+    railA.rotation.x = slopeAngle;
+    group.add(railA);
+
+    for (let p = 0; p < 5; p++) {
+      const t = p / 4;
+      dummy.position.set(-0.22, baseY + t * flightRise + 0.48, flightRun / 2 - t * flightRun);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      balusterInst.setMatrixAt(balIdx++, dummy.matrix);
+    }
+
+    // --- North Mid-Landing (full width 3.58 m at yTop = midY) ---
+    const midLanding = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, slabThick, landingDepth), mats.terrazzoFloor);
+    midLanding.position.set(0, midY - slabThick / 2, -d / 2 + landingDepth / 2);
+    midLanding.receiveShadow = true;
+    group.add(midLanding);
+
+    // Guardrail across central eye at north mid-landing
+    const northEyeRail = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.045, 0.045), mats.rustedMetal);
+    northEyeRail.position.set(0, midY + 0.92, -flightRun / 2 - 0.03);
+    group.add(northEyeRail);
+
+    // North mid-landing wall fixtures: up-arrow with storey bars + red emergency lamp + breaker box / props
+    addStencilledUpArrow(0, midY + 1.15, -d / 2 + 0.02, 0, s + 1);
+
+    const redLamp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.09), redLampMat);
+    redLamp.position.set(0.72, midY + 1.62, -d / 2 + 0.08);
+    group.add(redLamp);
+
+    if (s === 0 || s === storeys - 1) {
+      const breaker = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.58, 0.16), mats.darkMetal);
+      breaker.position.set(-0.92, midY + 1.25, -d / 2 + 0.09);
+      group.add(breaker);
+    }
+
+    if (s % 2 === 0) {
+      const carton = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.4), mats.woodWorn);
+      carton.position.set(-1.35, midY + 0.18, -2.55);
+      carton.rotation.y = 0.25 + s * 0.15;
+      group.add(carton);
+    } else {
+      const ext = createFireExtinguisher(mats);
+      ext.position.set(1.38, midY, -2.62);
+      group.add(ext);
+    }
+
+    // Red emergency light per storey (keeps tall 2- and 4-storey shafts readable and moody)
+    const rLight = new THREE.PointLight(0xff3b30, storeys >= 4 ? 3.5 : 3.8, storeys >= 4 ? 7.6 : 8.0, 1.6);
+    rLight.position.set(0.6, midY + 1.4, -2.45);
+    group.add(rLight);
+    redLights.push(rLight);
+
+    // --- Flight B: East side ascending south (z: -1.56 → +1.56, y: midY → nextY) ---
+    for (let i = 0; i < stepsPerFlight; i++) {
+      const sy = midY + (i + 0.5) * stepRise;
+      const sz = -flightRun / 2 + (i + 0.5) * stepRun;
+      dummy.position.set(eastX, sy, sz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      stepInst.setMatrixAt(stepIdx, dummy.matrix);
+
+      dummy.position.set(eastX, midY + (i + 1) * stepRise + 0.008, -flightRun / 2 + i * stepRun + 0.025);
+      dummy.updateMatrix();
+      nosingInst.setMatrixAt(stepIdx, dummy.matrix);
+      stepIdx++;
+    }
+
+    const soffitB = new THREE.Mesh(new THREE.BoxGeometry(flightW, 0.18, slopeLen), mats.concrete);
+    soffitB.position.set(eastX, midY + flightRise / 2 - 0.12, 0);
+    soffitB.rotation.x = -slopeAngle;
+    soffitB.receiveShadow = true;
+    group.add(soffitB);
+
+    const railB = new THREE.Mesh(railGeo, mats.rustedMetal);
+    railB.position.set(0.22, midY + flightRise / 2 + 0.94, 0);
+    railB.rotation.x = -slopeAngle;
+    group.add(railB);
+
+    for (let p = 0; p < 5; p++) {
+      const t = p / 4;
+      dummy.position.set(0.22, midY + t * flightRise + 0.48, -flightRun / 2 + t * flightRun);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      balusterInst.setMatrixAt(balIdx++, dummy.matrix);
+    }
+
+    // --- South Landing at yTop = nextY ---
+    if (s < storeys - 1) {
+      // Full-width inter-floor turnaround landing joining Flight sB (east) → Flight (s+1)A (west)
+      const turnLanding = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, slabThick, landingDepth), mats.terrazzoFloor);
+      turnLanding.position.set(0, nextY - slabThick / 2, d / 2 - landingDepth / 2);
+      turnLanding.receiveShadow = true;
+      group.add(turnLanding);
+
+      const southEyeRail = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.045, 0.045), mats.rustedMetal);
+      southEyeRail.position.set(0, nextY + 0.92, flightRun / 2 + 0.03);
+      group.add(southEyeRail);
+
+      // Subtle architectural concrete floor-band trim + stencilled up-arrow on south turnaround wall
+      addStencilledUpArrow(0, nextY + 1.2, d / 2 - 0.02, Math.PI, s + 1);
+      const extTurn = createFireExtinguisher(mats);
+      extTurn.position.set(-1.42, nextY, 2.72);
+      group.add(extTurn);
+    } else {
+      // Top storey east-half landing + B0 Steel Door flush on south outer wall
+      const topLandingW = 1.82;
+      const topLanding = new THREE.Mesh(new THREE.BoxGeometry(topLandingW, slabThick, landingDepth), mats.terrazzoFloor);
+      topLanding.position.set(w / 2 - topLandingW / 2 - 0.01, nextY - slabThick / 2, d / 2 - landingDepth / 2);
+      topLanding.receiveShadow = true;
+      group.add(topLanding);
+
+      // Guardrail along open west edge of top landing
+      const topGuard = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, landingDepth), mats.rustedMetal);
+      topGuard.position.set(0.04, nextY + 0.92, d / 2 - landingDepth / 2);
+      const topPost1 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.92, 6), mats.rustedMetal);
+      topPost1.position.set(0.04, nextY + 0.46, flightRun / 2 + 0.08);
+      const topPost2 = topPost1.clone();
+      topPost2.position.z = d / 2 - 0.14;
+      group.add(topGuard, topPost1, topPost2);
+
+      // B0 Steel Door leaking cold white light flush on south wall (zero ceiling clipping: headroom 2.68m > 2.15m)
+      const topDoor = createDoorAssembly(mats, { style: 'steel', slitColor: 0xdff0ff });
+      topDoor.rotation.y = Math.PI;
+      topDoor.position.set(eastX, nextY, d / 2 - 0.06);
+      group.add(topDoor);
+    }
+
+    // Wall-mounted horizontal concrete slab band markers on east/west outer walls per storey
+    for (const side of [-1, 1]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, d - 0.1), mats.darkMetal);
+      band.position.set(side * (w / 2 - 0.03), nextY - 0.07, 0);
+      group.add(band);
+    }
+  }
+
+  stepInst.instanceMatrix.needsUpdate = true;
+  nosingInst.instanceMatrix.needsUpdate = true;
+  balusterInst.instanceMatrix.needsUpdate = true;
+  stepInst.computeBoundingSphere();
+  nosingInst.computeBoundingSphere();
+  balusterInst.computeBoundingSphere();
+  group.add(stepInst, nosingInst, balusterInst);
+
+  // Full-height vertical through-conduits running floor-to-ceiling in shaft corners
+  for (const [px, pz] of [
+    [-w / 2 + 0.12, -d / 2 + 0.12],
+    [w / 2 - 0.12, d / 2 - 0.12],
+  ]) {
+    const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, h - 0.1, 8), mats.rustedMetal);
+    riser.position.set(px, h / 2, pz);
+    group.add(riser);
+  }
+
+  // Ground entry floor clutter (y = 0)
+  addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 1.5, minZ: 1.65, maxZ: 2.9 }, 303, {
+    papers: 24,
+    rubble: 32,
+    scuffs: 22,
+  });
+
+  // Top cold white spotlight spilling down from the B0 top landing door
+  const topCold = new THREE.SpotLight(0xd9eeff, storeys >= 4 ? 11.0 : 9.0, Math.max(12, h * 0.95), Math.PI / 3.0, 0.52, 1.25);
+  topCold.position.set(eastX, topY + 1.85, d / 2 - 0.45);
+  topCold.target.position.set(0, Math.max(1.8, topY - 4.2), -1.6);
+  const hemi = new THREE.HemisphereLight(0x3a4859, 0x1c1414, 0.42);
+  group.add(topCold, topCold.target, hemi);
 
   return {
     group,
     backgroundColor: 0x0a0b0d,
     fogColor: 0x0d0e11,
-    baseFogDensity: 0.05,
+    baseFogDensity: storeys === 1 ? 0.044 : storeys === 2 ? 0.030 : 0.018,
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.35,
     pickables: [],
     animate: (elapsed) => {
-      redLight.intensity = 3.5 + Math.sin(elapsed * 2.2) * 0.35;
+      redLights.forEach((light, idx) => {
+        const base = storeys >= 4 ? 3.3 : 3.6;
+        light.intensity = base + Math.sin(elapsed * 2.2 + idx * 1.4) * 0.35;
+      });
     },
   };
 }
 
-/** Z04: B0 Ground Lobby (12 x 9 x 4.2m) — sealed exits */
-export function buildZ04(mats: LabMaterialLibrary): BuiltZoneResult {
+/**
+ * Z04: B0 Ground Lobby — sealed exits (unified open hall across all loops; zero room partitioning!)
+ * - F0 (Loop 1): 12.0 × 9.0 × 4.2 m
+ * - A  (Loop 2): 17.0 × 12.7 × 4.5 m
+ * - B  (Loop 3): 24.0 × 18.0 × 4.8 m
+ * - C  (Loop 4-5): 36.0 × 27.0 × 5.4 m
+ */
+export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 12.0;
-  const d = 9.0;
-  const h = 4.2;
+  const dimsByScale: Record<ScalePreset, [number, number, number]> = {
+    F0: [12.0, 9.0, 4.2],
+    A: [17.0, 12.7, 4.5],
+    B: [24.0, 18.0, 4.8],
+    C: [36.0, 27.0, 5.4],
+  };
+  const [w, d, h] = dimsByScale[scalePreset];
+  const scaleFactor = w / 12.0;
 
   group.add(
     buildRoomShell({
@@ -475,25 +856,26 @@ export function buildZ04(mats: LabMaterialLibrary): BuiltZoneResult {
   );
 
   // Reception counter south-center (stone top, frosted acrylic screen, phone, blank ledger)
+  const deskW = Math.min(6.2, 3.4 + (w - 12.0) * 0.11);
   const counter = new THREE.Group();
-  counter.position.set(-0.8, 0, 1.6);
-  const deskBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 0.85), mats.concrete);
+  counter.position.set(-w * 0.067, 0, d * 0.178);
+  const deskBody = new THREE.Mesh(new THREE.BoxGeometry(deskW, 1.05, 0.85), mats.concrete);
   deskBody.position.y = 0.525;
   deskBody.castShadow = true;
-  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.08, 0.96), mats.fabricPale);
+  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(deskW + 0.12, 0.08, 0.96), mats.fabricPale);
   deskTop.position.y = 1.09;
-  const screen = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.72, 0.04), mats.glassJar);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(deskW - 0.8, 0.72, 0.04), mats.glassJar);
   screen.position.set(0, 1.48, -0.25);
   const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.32), mats.paper);
-  ledger.position.set(0.65, 1.14, 0.14);
+  ledger.position.set(deskW * 0.19, 1.14, 0.14);
   ledger.rotation.y = 0.18;
   const phone = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.18), mats.darkMetal);
-  phone.position.set(-0.75, 1.16, 0.12);
+  phone.position.set(-deskW * 0.22, 1.16, 0.12);
   counter.add(deskBody, deskTop, screen, ledger, phone);
-  addContactShadow(counter, mats, 3.8, 1.35, 0.55);
+  addContactShadow(counter, mats, deskW + 0.4, 1.35, 0.55);
   group.add(counter);
 
-  // North wall: Black granite stele + dead flower bouquet
+  // North outer wall: Black granite stele + dead flower bouquet flush to north wall
   const stele = new THREE.Mesh(
     new THREE.BoxGeometry(1.45, 2.35, 0.28),
     new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.28, metalness: 0.22 }),
@@ -505,30 +887,40 @@ export function buildZ04(mats: LabMaterialLibrary): BuiltZoneResult {
   bouquet.rotation.x = 1.35;
   group.add(stele, bouquet);
 
-  // East side: Rusted 3-arm turnstile + welded-shut gate with chains & padlock
-  const turnstile = new THREE.Group();
-  turnstile.position.set(3.2, 0, -0.4);
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, 0.85), mats.rustedMetal);
-  post.position.y = 0.475;
-  turnstile.add(post);
-  for (let i = 0; i < 3; i++) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.58, 8), mats.oldMirror);
-    arm.position.set(0.25, 0.78, 0);
-    arm.rotation.z = Math.PI / 2;
-    arm.rotation.y = (i * Math.PI * 2) / 3;
-    turnstile.add(arm);
-  }
-  addContactShadow(turnstile, mats, 0.9, 1.1, 0.5);
-  group.add(turnstile);
+  // Old faded bulletin board flush on north wall to the left of the stele
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.15, 0.06), mats.woodWorn);
+  board.position.set(-w * 0.28, 1.65, -d / 2 + 0.05);
+  group.add(board);
 
+  // East outer wall: Welded-shut exit gate with chains & padlock + rusted 3-arm turnstile line in front
+  const gateZ = -d * 0.178;
   const weldedGate = createDoorAssembly(mats, { style: 'welded', width: 2.2, height: 2.6 });
   weldedGate.rotation.y = -Math.PI / 2;
-  weldedGate.position.set(w / 2 - 0.08, 0, -1.6);
+  weldedGate.position.set(w / 2 - 0.08, 0, gateZ);
   group.add(weldedGate);
 
-  // Southwest jammed half-open stainless elevator doors onto pitch black
+  const turnstileCount = scalePreset === 'F0' ? 1 : scalePreset === 'A' ? 2 : 3;
+  for (let t = 0; t < turnstileCount; t++) {
+    const turnstile = new THREE.Group();
+    const tz = gateZ + 1.2 + (t - (turnstileCount - 1) / 2) * 1.35;
+    turnstile.position.set(w / 2 - 2.8, 0, tz);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, 0.85), mats.rustedMetal);
+    post.position.y = 0.475;
+    turnstile.add(post);
+    for (let i = 0; i < 3; i++) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.58, 8), mats.oldMirror);
+      arm.position.set(0.25, 0.78, 0);
+      arm.rotation.z = Math.PI / 2;
+      arm.rotation.y = (i * Math.PI * 2) / 3;
+      turnstile.add(arm);
+    }
+    addContactShadow(turnstile, mats, 0.9, 1.1, 0.5);
+    group.add(turnstile);
+  }
+
+  // Southwest jammed half-open stainless elevator doors flush on west wall
   const elev = new THREE.Group();
-  elev.position.set(-w / 2 + 0.08, 0, 2.6);
+  elev.position.set(-w / 2 + 0.08, 0, d * 0.288);
   elev.rotation.y = Math.PI / 2;
   const elevVoid = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 2.25, 0.18),
@@ -542,57 +934,117 @@ export function buildZ04(mats: LabMaterialLibrary): BuiltZoneResult {
   elev.add(elevVoid, leafL, leafR);
   group.add(elev);
 
+  // Open-plan structural concrete columns ONLY in larger B/C halls (never partitioning into rooms!)
+  if (scalePreset === 'B' || scalePreset === 'C') {
+    const colXs = scalePreset === 'C' ? [-w * 0.3, 0, w * 0.3] : [-w * 0.26, w * 0.26];
+    const colZs = [-d * 0.28, d * 0.28];
+    for (const cx of colXs) {
+      for (const cz of colZs) {
+        // Keep central counter & north stele sightlines completely clear
+        if (Math.abs(cx) < 1.5 && cz > 0) continue;
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.58, h, 0.58), mats.concrete);
+        col.position.set(cx, h / 2, cz);
+        col.castShadow = true;
+        col.receiveShadow = true;
+        group.add(col);
+      }
+    }
+  }
+
+  // Waiting benches neatly flush along south outer wall in expanded A/B/C lobbies
+  if (scalePreset !== 'F0') {
+    const benchCount = scalePreset === 'A' ? 2 : scalePreset === 'B' ? 3 : 4;
+    for (let b = 0; b < benchCount; b++) {
+      const bx = -w * 0.32 + (b / Math.max(1, benchCount - 1)) * (w * 0.64);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.45, 0.52), mats.woodWorn);
+      bench.position.set(bx, 0.225, d / 2 - 0.52);
+      group.add(bench);
+    }
+    const ext = createFireExtinguisher(mats);
+    ext.position.set(w / 2 - 0.35, 0, d / 2 - 0.35);
+    group.add(ext);
+  }
+
   // Yellow tactile line + dark drag mark toward welded gate
-  const tactile = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 0.24), mats.hazardYellow);
+  const tactileLen = w - 3.6;
+  const tactile = new THREE.Mesh(new THREE.PlaneGeometry(tactileLen, 0.24), mats.hazardYellow);
   tactile.rotation.x = -Math.PI / 2;
-  tactile.position.set(0.6, 0.012, -1.6);
+  tactile.position.set(0.6, 0.012, gateZ);
   const drag = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.6, 0.45),
+    new THREE.PlaneGeometry(Math.min(7.5, 4.6 * scaleFactor * 0.7), 0.48),
     new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, opacity: 0.55, depthWrite: false }),
   );
   drag.rotation.x = -Math.PI / 2;
-  drag.position.set(2.4, 0.016, -1.4);
+  drag.position.set(w / 2 - 3.6, 0.016, gateZ + 0.2);
   group.add(tactile, drag);
 
-  // Ceiling 4 emergency lamps (2 lit, 2 dead) + duct
-  const duct = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.36, 0.55), mats.darkMetal);
-  duct.position.set(0, h - 0.26, -1.8);
+  // Ceiling suspended ventilation duct + emergency T8 array (keeps eerie half-lit / half-dead rhythm)
+  const duct = new THREE.Mesh(new THREE.BoxGeometry(w - 1.5, 0.36, 0.55), mats.darkMetal);
+  duct.position.set(0, h - 0.26, gateZ - 0.2);
   group.add(duct);
 
-  for (let i = 0; i < 4; i++) {
-    const lit = i === 1 || i === 2;
-    const t8 = createT8Fixture(mats, lit, 0xd4e6e2);
-    t8.group.position.set(-3.6 + i * 2.4, h - 0.08, 0.2);
-    group.add(t8.group);
+  const lampCols = scalePreset === 'F0' ? 4 : scalePreset === 'A' ? 4 : scalePreset === 'B' ? 5 : 6;
+  const lampRows = scalePreset === 'F0' ? 1 : scalePreset === 'A' ? 2 : 3;
+  for (let r = 0; r < lampRows; r++) {
+    const lz = lampRows === 1 ? 0.2 : -d * 0.3 + (r / (lampRows - 1)) * (d * 0.6);
+    for (let i = 0; i < lampCols; i++) {
+      const lx = -w * 0.34 + (i / Math.max(1, lampCols - 1)) * (w * 0.68);
+      const lit = (i + r) % 2 === 1;
+      const t8 = createT8Fixture(mats, lit, 0xd4e6e2);
+      t8.group.position.set(lx, h - 0.08, lz);
+      group.add(t8.group);
+    }
   }
 
-  addInstancedZoneClutter(group, mats, { minX: -5.2, maxX: 5.2, minZ: -3.8, maxZ: 3.8 }, 404, {
-    papers: 38,
-    rubble: 34,
-    scuffs: 32,
-  });
+  addInstancedZoneClutter(
+    group,
+    mats,
+    { minX: -w / 2 + 0.8, maxX: w / 2 - 0.8, minZ: -d / 2 + 0.7, maxZ: d / 2 - 0.7 },
+    404,
+    {
+      papers: Math.round(38 * Math.min(2.6, scaleFactor)),
+      rubble: Math.round(34 * Math.min(2.6, scaleFactor)),
+      scuffs: Math.round(32 * Math.min(2.6, scaleFactor)),
+    },
+  );
 
-  const dust = createFloatingDust(mats, { minX: -5.5, maxX: 5.5, minY: 0.4, maxY: 3.6, minZ: -4.0, maxZ: 4.0 }, 110, 4041);
+  const dust = createFloatingDust(
+    mats,
+    { minX: -w / 2 + 0.5, maxX: w / 2 - 0.5, minY: 0.4, maxY: h - 0.6, minZ: -d / 2 + 0.5, maxZ: d / 2 - 0.5 },
+    Math.min(240, Math.round(110 * scaleFactor)),
+    4041,
+  );
   group.add(dust);
 
-  const l1 = new THREE.PointLight(0xd2e6e4, 5.8, 12, 1.5);
-  l1.position.set(-1.2, 3.7, 0.2);
+  // Evenly distributed eerie grey-green lobby lighting scaling cleanly with hall size
+  const l1 = new THREE.PointLight(0xd2e6e4, 5.8 + (scaleFactor - 1) * 1.4, Math.max(12, w * 0.75), 1.45);
+  l1.position.set(-w * 0.14, h - 0.5, d * 0.06);
   l1.castShadow = true;
-  const l2 = new THREE.PointLight(0xcbe0de, 4.6, 11, 1.5);
-  l2.position.set(2.2, 3.7, -0.4);
-  const hemi = new THREE.HemisphereLight(0x526160, 0x161a19, 0.42);
-  group.add(l1, l2, hemi);
+  const l2 = new THREE.PointLight(0xcbe0de, 4.8 + (scaleFactor - 1) * 1.2, Math.max(11, w * 0.7), 1.45);
+  l2.position.set(w * 0.22, h - 0.5, -d * 0.08);
+  group.add(l1, l2);
+
+  if (scalePreset === 'B' || scalePreset === 'C') {
+    const l3 = new THREE.PointLight(0x9fb8b6, 4.5, w * 0.65, 1.5);
+    l3.position.set(-w * 0.28, h - 0.6, -d * 0.26);
+    const l4 = new THREE.PointLight(0x9fb8b6, 4.2, w * 0.65, 1.5);
+    l4.position.set(w * 0.26, h - 0.6, d * 0.24);
+    group.add(l3, l4);
+  }
+
+  const hemi = new THREE.HemisphereLight(0x526160, 0x161a19, 0.44);
+  group.add(hemi);
 
   return {
     group,
     backgroundColor: 0x0c0f0e,
     fogColor: 0x0e1211,
-    baseFogDensity: 0.048,
+    baseFogDensity: scalePreset === 'F0' ? 0.048 : scalePreset === 'A' ? 0.038 : scalePreset === 'B' ? 0.028 : 0.02,
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.35,
     pickables: [],
     animate: (elapsed) => {
-      dust.position.x = Math.sin(elapsed * 0.25) * 0.08;
+      dust.position.y = Math.sin(elapsed * 0.25) * 0.08;
     },
   };
 }
@@ -737,14 +1189,15 @@ export function buildZ06(mats: LabMaterialLibrary): BuiltZoneResult {
     group.add(p);
   }
 
-  // Right wall coiled cables + cable hook
-  for (let i = 0; i < 3; i++) {
+  // Right wall coiled cables + cable hook (spaced cleanly clear of south Z22 doorway at x = +1.45)
+  const coilXs = [-1.6, -0.35, 2.35];
+  coilXs.forEach((cx) => {
     const coil = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 12), mats.darkMetal);
-    coil.position.set(-1.2 + i * 1.4, 1.32, w / 2 - 0.06);
+    coil.position.set(cx, 1.32, w / 2 - 0.06);
     group.add(coil);
-  }
+  });
 
-  // Far east vertical ladder descending into dark 4m shaft
+  // Far east vertical ladder descending into dark 4m shaft (offset cleanly to north side of east doorway)
   const shaftWell = new THREE.Mesh(
     new THREE.BoxGeometry(1.1, 4.2, 1.15),
     new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.95, side: THREE.BackSide }),
@@ -753,14 +1206,14 @@ export function buildZ06(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(shaftWell);
 
   const ladder = new THREE.Group();
-  ladder.position.set(len / 2 - 0.18, 0, 0);
-  for (const lz of [-0.22, 0.22]) {
+  ladder.position.set(len / 2 - 0.62, 0, -0.44);
+  for (const lz of [-0.14, 0.14]) {
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 6.2, 8), mats.rustedMetal);
     rail.position.set(0, -0.9, lz);
     ladder.add(rail);
   }
   for (let ry = -3.6; ry <= 2.1; ry += 0.32) {
-    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.46, 6), mats.rustedMetal);
+    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 6), mats.rustedMetal);
     rung.rotation.x = Math.PI / 2;
     rung.position.set(0, ry, 0);
     ladder.add(rung);
