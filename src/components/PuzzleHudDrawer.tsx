@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ZoneId } from '../data/laboratoryData';
 import {
   CLUE_DOCUMENTS,
@@ -12,6 +12,7 @@ import {
   type LabSaveState,
 } from '../data/puzzleEngine';
 import { IconCheck, IconClose, IconDocument, IconKey } from './Icons';
+import { useDialogFocus } from './useDialogFocus';
 
 interface PuzzleHudDrawerProps {
   open: boolean;
@@ -39,6 +40,44 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
   onResetSave,
 }) => {
   const [tab, setTab] = useState<'current' | 'enhancements' | 'clues'>('current');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+  const { rootRef } = useDialogFocus<HTMLElement>({ open, onClose });
+
+  // Restore the default tab whenever the drawer is reopened.
+  useEffect(() => {
+    if (open) setTab('current');
+  }, [open]);
+
+  // Clear the two-stage reset timer on unmount and when the drawer closes.
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+      setConfirmReset(false);
+    }
+  }, [open]);
+
+  const handleResetClick = () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      resetTimerRef.current = window.setTimeout(() => {
+        setConfirmReset(false);
+        resetTimerRef.current = null;
+      }, 3000);
+      return;
+    }
+    if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = null;
+    setConfirmReset(false);
+    onResetSave();
+  };
 
   const excerptFor = (doc: (typeof CLUE_DOCUMENTS)[number]) =>
     saveState.gameLang === 'en' ? (doc.excerptEn ?? doc.excerpt) : doc.excerpt;
@@ -118,6 +157,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
 
   return (
     <aside
+      ref={rootRef}
       aria-label="解謎進度與線索卷宗"
       className="fixed top-0 right-0 bottom-0 w-full max-w-[430px] z-30 studio-panel border-l border-white/[0.1] flex flex-col animate-drawer-in"
     >
@@ -450,10 +490,15 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
         <span>進度自動儲存在本機</span>
         <button
           type="button"
-          onClick={onResetSave}
-          className="px-2.5 py-1 rounded-md border border-[#6e3633]/55 bg-[#1b1112] hover:bg-[#2a1719] text-[#eab0ac] transition-colors cursor-pointer"
+          onClick={handleResetClick}
+          aria-live="polite"
+          className={`px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+            confirmReset
+              ? 'border-[#a3423c]/80 bg-[#3a1d1b] text-[#f5c2be]'
+              : 'border-[#6e3633]/55 bg-[#1b1112] hover:bg-[#2a1719] text-[#eab0ac]'
+          }`}
         >
-          重置解謎存檔
+          {confirmReset ? '再按一次確認重置' : '重置解謎存檔'}
         </button>
       </div>
     </aside>

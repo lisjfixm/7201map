@@ -78,15 +78,38 @@ export function loadSaveStateFromStorage(): LabSaveState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialSaveState();
     const parsed = JSON.parse(raw) as Partial<LabSaveState>;
+
+    // C1: validate each solved puzzle against the definition key set.
+    const validPuzzleIds = new Set<PuzzleId>(Object.keys(PUZZLE_DEFINITIONS) as PuzzleId[]);
+    const puzzlesSolved = Array.isArray(parsed.puzzlesSolved)
+      ? parsed.puzzlesSolved.filter((id): id is PuzzleId => validPuzzleIds.has(id))
+      : [];
+
+    // C1: keep only array-valued step progress; drop malformed entries.
+    const rawProgress = parsed.puzzleStepProgress;
+    const puzzleStepProgress: LabSaveState['puzzleStepProgress'] = {};
+    if (rawProgress && typeof rawProgress === 'object') {
+      for (const [key, value] of Object.entries(rawProgress)) {
+        if (validPuzzleIds.has(key as PuzzleId) && Array.isArray(value)) {
+          puzzleStepProgress[key as PuzzleId] = value.filter((entry): entry is string => typeof entry === 'string');
+        }
+      }
+    }
+
+    const filesCollected = Array.isArray(parsed.filesCollected)
+      ? parsed.filesCollected.filter((id): id is string => typeof id === 'string')
+      : [];
+    const heardMonologues = Array.isArray(parsed.heardMonologues)
+      ? parsed.heardMonologues.filter((id): id is string => typeof id === 'string')
+      : [];
+
     return {
-      filesCollected: Array.isArray(parsed.filesCollected) ? parsed.filesCollected : [],
-      puzzlesSolved: Array.isArray(parsed.puzzlesSolved) ? (parsed.puzzlesSolved as PuzzleId[]) : [],
-      puzzleStepProgress: parsed.puzzleStepProgress && typeof parsed.puzzleStepProgress === 'object'
-        ? parsed.puzzleStepProgress
-        : {},
+      filesCollected,
+      puzzlesSolved,
+      puzzleStepProgress,
       e5BackupCable: Boolean(parsed.e5BackupCable),
       gameLang: parsed.gameLang === 'en' ? 'en' : 'cn',
-      heardMonologues: Array.isArray(parsed.heardMonologues) ? parsed.heardMonologues : [],
+      heardMonologues,
     };
   } catch {
     return createInitialSaveState();
@@ -107,7 +130,7 @@ export function collectClueDocument(state: LabSaveState, clueId: string): Puzzle
   if (!doc) {
     return {
       nextState: state,
-      outcome: 'already_solved',
+      outcome: 'error',
       message: '找不到對應線索檔案。',
       soundCue: 'latch',
       anim: 'press',

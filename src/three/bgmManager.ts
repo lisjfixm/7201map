@@ -141,7 +141,27 @@ const stingElements = new Map<keyof typeof STING_FILE, HTMLAudioElement>();
 let currentZone: ZoneId = 'Z00';
 let currentState: BgmState = 'exploration';
 let currentBedKey: ThemeKey | null = null;
-let fadeTimers: ReturnType<typeof setTimeout>[] = [];
+
+/** Per-element pending fade ramps, so a newer ramp can cancel stale steps. */
+const elementTimers = new Map<HTMLAudioElement, Set<ReturnType<typeof setTimeout>>>();
+/** Per-bed deferred pause/reset timer (A1: guarded by current bed key). */
+const bedPauseTimers = new Map<HTMLAudioElement, ReturnType<typeof setTimeout>>();
+
+function clearElementTimers(el: HTMLAudioElement): void {
+  const timers = elementTimers.get(el);
+  if (timers) {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  }
+}
+
+function clearBedPauseTimer(el: HTMLAudioElement): void {
+  const timer = bedPauseTimers.get(el);
+  if (timer) {
+    clearTimeout(timer);
+    bedPauseTimers.delete(el);
+  }
+}
 
 function getBedElement(key: ThemeKey): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
@@ -178,15 +198,22 @@ function targetBedKey(): ThemeKey {
 }
 
 function fadeTo(el: HTMLAudioElement, target: number, seconds: number): void {
+  // B4: cancel any still-pending ramp on this element before starting a new one.
+  clearElementTimers(el);
   const start = el.volume;
   const steps = Math.max(4, Math.ceil(seconds / 0.08));
   const stepVolume = (target - start) / steps;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   for (let i = 1; i <= steps; i += 1) {
     const timer = setTimeout(() => {
+      // B4: drop this step if a newer ramp already replaced the pending set.
+      if (!elementTimers.get(el)?.has(timer)) return;
       el.volume = Math.max(0, Math.min(1, start + stepVolume * i));
+      timers.delete(timer);
     }, (seconds / steps) * i * 1000);
-    fadeTimers.push(timer);
+    timers.add(timer);
   }
+  elementTimers.set(el, timers);
 }
 
 function crossfadeToBed(key: ThemeKey): void {
@@ -200,12 +227,25 @@ function crossfadeToBed(key: ThemeKey): void {
   currentBedKey = key;
 
   if (oldEl && oldEl !== newEl) {
+    // B4: withdraw the old bed's pending ramp before fading it down.
+    clearElementTimers(oldEl);
+    clearBedPauseTimer(oldEl);
     fadeTo(oldEl, 0, FADE_SECONDS);
-    setTimeout(() => {
-      oldEl.pause();
-      oldEl.currentTime = 0;
+    const pauseTimer = setTimeout(() => {
+      bedPauseTimers.delete(oldEl);
+      // A1: only pause/reset when this element is no longer the active bed.
+      if (currentBedKey == null || bedElements.get(currentBedKey) !== oldEl) {
+        oldEl.pause();
+        oldEl.currentTime = 0;
+      }
     }, FADE_SECONDS * 1000);
+    bedPauseTimers.set(oldEl, pauseTimer);
   }
+
+  // A1/B4: returning to a bed that faded out earlier — withdraw its stale
+  // fade-down ramp and deferred pause before fading it back up.
+  clearElementTimers(newEl);
+  clearBedPauseTimer(newEl);
 
   if (newEl.paused) {
     if (newEl.ended) newEl.currentTime = 0;
@@ -248,8 +288,13 @@ export function playSting(kind: keyof typeof STING_FILE): void {
 
 /** Pause every bed and sting and reset to the title/exploration baseline. */
 export function stopAllBgm(): void {
-  for (const timer of fadeTimers) clearTimeout(timer);
-  fadeTimers = [];
+  for (const timers of elementTimers.values()) {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  }
+  elementTimers.clear();
+  for (const timer of bedPauseTimers.values()) clearTimeout(timer);
+  bedPauseTimers.clear();
   for (const el of bedElements.values()) {
     el.pause();
     el.currentTime = 0;

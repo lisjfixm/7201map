@@ -41,27 +41,25 @@ const JOYSTICK_MAX_RADIUS = 38;
 const SPRINT_THRESHOLD = 0.82;
 
 function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean } {
-  const [layout, setLayout] = useState(() => {
+  const detect = () => {
     if (typeof window === 'undefined') return { isTouchHud: false, isCompactLandscape: false };
-    const isTouch =
-      window.matchMedia('(pointer: coarse)').matches ||
-      window.innerWidth < 1024 ||
-      window.innerHeight <= 540;
+    // Coarse pointer is the primary signal; a very short viewport is only a fallback.
+    // Narrow width alone must not turn a desktop narrow window into the touch HUD.
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const isTouch = coarse || window.innerHeight <= 540;
     const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 540;
     return { isTouchHud: isTouch, isCompactLandscape: isLandscape };
-  });
+  };
+
+  const [layout, setLayout] = useState(detect);
 
   useEffect(() => {
     const update = () => {
-      const isTouch =
-        window.matchMedia('(pointer: coarse)').matches ||
-        window.innerWidth < 1024 ||
-        window.innerHeight <= 540;
-      const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 540;
+      const next = detect();
       setLayout((prev) =>
-        prev.isTouchHud === isTouch && prev.isCompactLandscape === isLandscape
+        prev.isTouchHud === next.isTouchHud && prev.isCompactLandscape === next.isCompactLandscape
           ? prev
-          : { isTouchHud: isTouch, isCompactLandscape: isLandscape },
+          : next,
       );
     };
     window.addEventListener('resize', update);
@@ -135,6 +133,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
   };
 
   const handleJoyPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerId.current !== null) return;
     e.stopPropagation();
     activePointerId.current = e.pointerId;
     try {
@@ -368,6 +367,11 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
               subscribePose={subscribeMinimapPose}
             />
           )}
+          {minimapOpen && !minimapSnapshot && (
+            <div className="studio-panel rounded-lg border border-white/[0.11] w-[216px] p-3 text-[11px] text-[#98a1ab] animate-panel-reveal">
+              地圖載入中…
+            </div>
+          )}
 
           <button
             type="button"
@@ -443,6 +447,12 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
                 subscribePose={subscribeMinimapPose}
                 compact
               />
+            )}
+
+            {showTestMinimap && minimapOpen && !minimapSnapshot && (
+              <div className="studio-panel rounded-lg border border-white/[0.11] w-[176px] p-2.5 text-[10px] text-[#98a1ab] animate-panel-reveal">
+                地圖載入中…
+              </div>
             )}
 
             <div className="flex items-center gap-2">

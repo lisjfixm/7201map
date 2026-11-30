@@ -168,6 +168,8 @@ export function buildBlueprintZ00(
       metalness: 0.12,
       transparent: true,
       opacity: 0.82,
+      emissive: new THREE.Color(r.color),
+      emissiveIntensity: 0.16,
     });
     const block = new THREE.Mesh(geo, fillMat);
     block.position.y = 0.26;
@@ -285,6 +287,12 @@ export function buildBlueprintZ00(
     animate: (elapsed) => {
       // Very gentle slow architectural breathing highlight on the vertical axis
       group.position.y = Math.sin(elapsed * 0.6) * 0.06;
+      // Subtle emissive breathing pulse on each room volume
+      const pulse = 0.16 + Math.sin(elapsed * 1.7) * 0.07;
+      for (const mesh of pulseMeshes) {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = pulse;
+      }
     },
   };
 }

@@ -4,5 +4,5 @@
  * Convention: display label is lowercase `vdb x.y`; the npm semver mirrors
  * the minor component. Bump both together when cutting a release.
  */
-export const APP_VERSION = 'vdb 0.4';
-export const APP_VERSION_SEMVER = '0.4.0';
+export const APP_VERSION = 'vdb 0.5';
+export const APP_VERSION_SEMVER = '0.5.0';

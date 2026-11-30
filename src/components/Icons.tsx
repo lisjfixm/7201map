@@ -12,13 +12,6 @@ export const IconLayers: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   </svg>
 );
 
-export const IconCamera: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-    <circle cx="12" cy="13" r="3" />
-  </svg>
-);
-
 export const IconSwatch: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
     <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -123,14 +116,6 @@ export const IconGrid: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
     <rect x="14" y="3" width="7" height="7" />
     <rect x="3" y="14" width="7" height="7" />
     <rect x="14" y="14" width="7" height="7" />
-  </svg>
-);
-
-export const IconGauge: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    <path d="M12 14l4-4" />
-    <path d="M3.34 19a10 10 0 1 1 17.32 0" />
-    <circle cx="12" cy="14" r="1.5" />
   </svg>
 );
 

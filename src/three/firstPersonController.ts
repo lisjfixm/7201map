@@ -63,6 +63,9 @@ export interface FirstPersonState {
   bobOffsetY: number;
   bobOffsetX: number;
   stepAccumulator: number;
+  /** Current planar velocity (m/s) used for acceleration / friction smoothing */
+  velX?: number;
+  velZ?: number;
 }
 
 export interface FirstPersonInput {
@@ -709,6 +712,7 @@ export function stepFirstPersonMotion(
     fwd /= mag;
     right /= mag;
   }
+  const inputScale = Math.min(1, mag);
 
   const speedLimit = input.crouch
     ? CROUCH_SPEED
@@ -722,9 +726,26 @@ export function stepFirstPersonMotion(
   const dirX = -sinY * fwd + cosY * right;
   const dirZ = -cosY * fwd - sinY * right;
 
-  const moveDist = mag > 0.01 ? speedLimit * Math.min(1, mag) * safeDt : 0;
-  const rawX = state.x + dirX * speedLimit * safeDt;
-  const rawZ = state.z + dirZ * speedLimit * safeDt;
+  // Target planar velocity; accel/decel ease toward it so starting/stopping and
+  // walk/sprint transitions feel smooth instead of snapping to full speed.
+  const hasInput = mag > 0.01;
+  const targetVelX = dirX * speedLimit * inputScale;
+  const targetVelZ = dirZ * speedLimit * inputScale;
+  const prevVelX = state.velX ?? 0;
+  const prevVelZ = state.velZ ?? 0;
+  const responseK = 1 - Math.exp(-(hasInput ? 9.0 : 12.0) * safeDt);
+  let velX = prevVelX + (targetVelX - prevVelX) * responseK;
+  let velZ = prevVelZ + (targetVelZ - prevVelZ) * responseK;
+  if (!hasInput) {
+    // Friction settles any residual drift to a full stop
+    const stopK = 1 - Math.exp(-12 * safeDt);
+    velX = prevVelX * (1 - stopK);
+    velZ = prevVelZ * (1 - stopK);
+  }
+
+  const moveDist = Math.hypot(velX, velZ) * safeDt;
+  const rawX = state.x + velX * safeDt;
+  const rawZ = state.z + velZ * safeDt;
 
   const clamped = clampToWalkBounds(rawX, rawZ, bounds, openApertures, obstacles);
   const actualDist = Math.hypot(clamped.x - state.x, clamped.z - state.z);
@@ -780,6 +801,8 @@ export function stepFirstPersonMotion(
       bobOffsetY,
       bobOffsetX,
       stepAccumulator,
+      velX,
+      velZ,
     },
     didFootstep,
     speed: actualSpeed,

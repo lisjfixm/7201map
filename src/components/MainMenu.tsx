@@ -72,6 +72,7 @@ export function MainMenu({ onStart }: MainMenuProps) {
 
         <button
           type="button"
+          autoFocus
           onClick={onStart}
           className="menu-enter menu-cta studio-cta-primary mt-10 rounded-md px-10 py-3.5 text-sm font-medium tracking-[0.18em] text-[#f2f3f4] cursor-pointer transition-all duration-200 hover:scale-[1.03] hover:brightness-110 active:scale-[0.99]"
           style={{ animationDelay: '310ms' }}

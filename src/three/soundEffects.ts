@@ -6,6 +6,26 @@ import {
 
 let sharedAudioCtx: AudioContext | null = null;
 
+// Shared white-noise buffers reused across footstep cues to avoid allocating a fresh
+// AudioBuffer on every step. Regenerated only when the sampleRate changes.
+let cachedNoise: { sampleRate: number; normal: AudioBuffer; water: AudioBuffer } | null = null;
+
+function getNoiseBuffers(ctx: AudioContext): { normal: AudioBuffer; water: AudioBuffer } {
+  if (cachedNoise && cachedNoise.sampleRate === ctx.sampleRate) return cachedNoise;
+  const len = Math.max(512, Math.floor(ctx.sampleRate * 0.25));
+  const normal = ctx.createBuffer(1, len, ctx.sampleRate);
+  const water = ctx.createBuffer(1, len, ctx.sampleRate);
+  const n = normal.getChannelData(0);
+  const w = water.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    n[i] = Math.random() * 2 - 1;
+    // Water bursts carry a subtle rippled amplitude signature baked once
+    w[i] = (Math.random() * 2 - 1) * (0.65 + 0.35 * Math.sin(i * 0.045));
+  }
+  cachedNoise = { sampleRate: ctx.sampleRate, normal, water };
+  return cachedNoise;
+}
+
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -132,16 +152,9 @@ export function playSurfaceFootstep(params: FootstepSynthParams): void {
   thump.stop(now + params.thumpDuration + 0.025);
 
   // Layer 2: Surface-shaped filtered noise burst (grit scuff / tile click / water splash)
-  const noiseLen = Math.max(256, Math.floor(ctx.sampleRate * params.scuffDuration));
-  const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
-  const data = noiseBuf.getChannelData(0);
-  const decayFactor = params.surface === 'water' ? 0.48 : 0.32;
-  for (let i = 0; i < noiseLen; i++) {
-    const env = Math.exp(-i / (noiseLen * decayFactor));
-    const ripple =
-      params.surface === 'water' ? 0.65 + 0.35 * Math.sin(i * 0.045) : 1.0;
-    data[i] = (Math.random() * 2 - 1) * env * ripple;
-  }
+  // Shared cached noise buffer; amplitude decay is carried by the gain envelope below.
+  const noiseBuffers = getNoiseBuffers(ctx);
+  const noiseBuf = params.surface === 'water' ? noiseBuffers.water : noiseBuffers.normal;
   const noise = ctx.createBufferSource();
   noise.buffer = noiseBuf;
 

@@ -72,6 +72,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '107 室值班手記殘頁',
     locationHint: '床頭櫃半開抽屜與東側散落紙頁',
     excerpt: '門縫外的走廊光每隔數小時會偏冷一次；西側鍋爐間的蒸氣閥若按「紅→黃→綠」順序開啟，才能替檢修井降溫洩壓。',
+    excerptEn:
+      "The corridor light outside the door slips cold every few hours; the steam valves in the west-side boiler room must be opened in the order red → yellow → green to release pressure and vent the maintenance shaft.",
     linksToPuzzle: 'Z22',
   },
   {
@@ -81,6 +83,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '門廳櫃台封鎖通報',
     locationHint: '接待櫃台壓克力隔板下緣',
     excerpt: '地面出口皆已焊死；櫃台後方活動木板暗層留有早期本體計畫通行證，須依留言牆三張剪影由左至右放入徽章。',
+    excerptEn:
+      "Every ground-level exit has been welded shut; behind the reception counter a hidden wooden panel holds an early-body-program pass. The three badges must be placed into the slots left to right, matching the three silhouettes on the message wall.",
     linksToPuzzle: 'Z28',
   },
   {
@@ -90,6 +94,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '抽屜便箋（密碼前段＋色序）',
     locationHint: 'B2 櫃間狹道半開檔案抽屜內',
     excerpt: '密碼前兩位刻於便箋折痕：「4-7」；封存卷宗庫年份色條依序為「紅→藍→黃」，不可倒置。',
+    excerptEn:
+      "The first two digits are carved into the folded crease: '4-7'; the year colour strips in the sealed archive vault follow red → blue → yellow, and must not be reversed.",
     linksToPuzzle: 'Z07_E1',
   },
   {
@@ -99,6 +105,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '盤式磁帶盒標籤（密碼中段）',
     locationHint: 'B2 監聽室控制台左側磁帶盒堆',
     excerpt: '第 11 號錄音帶盒背面殘留壓印：「2-0」；背景雜訊中反覆出現聽診器滴答聲。',
+    excerptEn:
+      "On the back of tape box number 11 a residual stamp reads '2-0'; through the background noise a stethoscope tick repeats over and over.",
     linksToPuzzle: 'Z07_E1',
   },
   {
@@ -106,7 +114,7 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     zoneId: 'Z30',
     category: 'tape',
     title: '第七次校準記錄（林嶠卡帶）',
-    locationHint: 'B3 監控中心值班枱上的錄音機',
+    locationHint: 'B0 保安值班崗枱上的錄音機（Z30）',
     excerpt: '林嶠留下的口述錄音：你是他最後一刻切下的一片意識，即「副本」；林雙十九歲、怕黑、左眉斷一截；並留下三條警告——別信走廊盡頭的光、祁薰藥霧蓋不住心跳所以別跑、若見到林雙還活著，不要說出自己是副本。錄音末尾察覺有人在場，隨即切斷。',
     excerptEn:
       "A voice memo left by Lin Qiao: you are a slice of consciousness he cut off at the last moment — his copy. Lin Shuang is nineteen, afraid of the dark, with a nick in her left eyebrow. Three warnings: do not trust the light at the corridor's end; Qi Xun's mist cannot cover your heartbeat, so never run; if you find Lin Shuang alive, do not tell her you are the copy. The tape cuts off when he notices someone nearby.",
@@ -118,6 +126,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '第六感封存卷宗（密碼末段）',
     locationHint: 'Z23 封存卷宗庫東牆暗格解鎖後取得',
     excerpt: '末兩位校驗碼為「1-9」；完整六位序列 4-7-2-0-1-9 須按卷宗年份順序逐位輸入，切忌打亂。',
+    excerptEn:
+      "The final two check digits are '1-9'; the complete six-digit sequence 4-7-2-0-1-9 must be entered digit by digit in the dossier year order — do not scramble it.",
     linksToPuzzle: 'Z07_E1',
   },
   {
@@ -127,6 +137,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '監控迴路配電備忘',
     locationHint: 'B3 監控中心東牆便條色塊下方',
     excerpt: '後側配電室控管長廊近、中、遠三段眼球供電；依序插入高額定與低額定玻璃保險絲、接回跳線並扳下斷路器，即可切斷掃掠光錐。',
+    excerptEn:
+      "The rear electrical room controls the near, middle and far eyeball supply segments of the corridor; insert the high-rated and low-rated glass fuses in order, reconnect the jumper, then trip the breaker to cut the sweeping light cones.",
     linksToPuzzle: 'Z24',
   },
   {
@@ -136,6 +148,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: 'E5 備份終端電纜',
     locationHint: 'Z24 配電保險絲室西牆操作台旁取得',
     excerpt: '耐高溫屏蔽跳線電纜；攜帶至 B5 終局追逐長廊末端終端機時，讀條中斷可保留一半進度，不必歸零。',
+    excerptEn:
+      "Heat-resistant shielded jumper cable; when carried to the terminal at the end of the B5 chase corridor, an interrupted progress bar keeps half its progress instead of resetting to zero.",
     linksToPuzzle: 'Z24',
   },
   {
@@ -145,6 +159,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '祁薰配藥手記（遮味劑配方）',
     locationHint: 'B4 配藥間不鏽鋼操作台攤開筆記本',
     excerpt: '遮味劑穩定配比：A 液三匙、B 液兩匙、C 液一滴，依序滴入攪拌錐；液色轉淡綠即可送回霧機，霧區續航由 8 秒增至 12 秒。',
+    excerptEn:
+      "Stable maskant ratio: three spoonfuls of liquid A, two spoonfuls of liquid B, one drop of C, added into the mixing cone in order; once the liquid turns pale green it can be returned to the fog machine, extending the fog zone from 8 to 12 seconds.",
     linksToPuzzle: 'Z26',
   },
   {
@@ -154,6 +170,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '籠區通風分佈草圖',
     locationHint: 'Z25 動物實驗籠區西牆除臭架上方',
     excerpt: '中央籠道已封死；先於左側支路點燃除臭香爐壓制氣味，再啟動右側通風霧機，方可開啟東牆原料架鎖扣。',
+    excerptEn:
+      "The middle cage passage is walled off; first light the deodorizing censer on the left branch to suppress the scent, then start the right-branch ventilation fogger, and only then can the raw-material rack latch on the east wall be opened.",
     linksToPuzzle: 'Z25',
   },
   {
@@ -163,6 +181,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '液壓蓄壓齒輪操作圖',
     locationHint: 'Z27 閘門備用機械室工具箱上蓋',
     excerpt: '依序拉下「下位→中位→上位」三根蓄壓拉桿對齊白刻線，齒輪咬合蓄壓後可縮短核心艙閘門讀條並放寬僵直容錯。',
+    excerptEn:
+      "Pull the three accumulator levers — lower → middle → upper — in order to align with the white index marks; once the gears mesh and charge up, the core chamber gate progress bar shortens and the stagger tolerance widens.",
     linksToPuzzle: 'Z27',
   },
   {
@@ -172,6 +192,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '早期本體計畫手稿與舊通行證',
     locationHint: 'Z28 櫃台後夾層銅鎖暗格解鎖後取得',
     excerpt: '實驗室共分六層、對應四種感官剝離測試；唯有五週目進入鏡之迴廊盡頭，依序喚醒「聽→看→聞→觸」，方能開啟真結局通道。',
+    excerptEn:
+      "The laboratory is split into six levels, matching four sensory deprivation tests; only in the fifth loop, at the end of the mirror corridor, can the hear → see → smell → touch sequence be awakened in order to open the true-ending passage.",
     linksToPuzzle: 'Z29',
   },
   {
@@ -181,6 +203,8 @@ export const CLUE_DOCUMENTS: ClueDocumentSpec[] = [
     title: '八角終室石台殘箋',
     locationHint: 'Z20 終局房中央石台旁小几',
     excerpt: '每一輪重置都會拉長走廊並倍增空間；若你聽見鏡中腳步不再同步，請回頭尋找四座感官石雕的基座按壓盤。',
+    excerptEn:
+      "Every reset lengthens the corridor and multiplies the space; if you hear the footsteps in the mirror fall out of sync, turn back and find the base press pads of the four sensory stone statues.",
     linksToPuzzle: 'Z29',
   },
 ];

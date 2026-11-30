@@ -35,6 +35,7 @@ import { getQualityProfile, type QualityPreset } from './qualityConfig';
 import type { GameLang, LabSaveState } from '../data/puzzleEngine';
 import {
   DOOR_WALL_THICKNESS,
+  CROUCH_EYE_HEIGHT,
   MAX_PITCH,
   STANDING_EYE_HEIGHT,
   clampToWalkBounds,
@@ -252,6 +253,8 @@ export class SceneEngine {
   private virtualSprint = false;
   private activeLookPointerId: number | null = null;
   private fpLastPointer = { x: 0, y: 0 };
+  /** When true, the flashlight pose snaps to the camera this frame instead of lerping from a stale position. */
+  private flashlightSnap = false;
   private activeCrosshairTarget: CrosshairTargetInfo | null = null;
   private activeCrosshairNode: PuzzleNode | null = null;
   private activeCrosshairPortal: DoorPortalTarget | null = null;
@@ -428,6 +431,8 @@ export class SceneEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
@@ -471,7 +476,24 @@ export class SceneEngine {
   };
 
   private handleKeyUp = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     this.keys.delete(e.code);
+  };
+
+  /** Clear held-key / virtual-move state so alt-tab, focus loss or pointer-lock exit cannot leave stuck input. */
+  private clearInputState() {
+    this.keys.clear();
+    this.virtualMove.forward = 0;
+    this.virtualMove.right = 0;
+    this.virtualSprint = false;
+  }
+
+  private handleWindowBlur = () => {
+    this.clearInputState();
+  };
+
+  private handleVisibilityChange = () => {
+    if (document.hidden) this.clearInputState();
   };
 
   private findPuzzleNodeOwner(obj: THREE.Object3D): PuzzleNode | null {
@@ -955,12 +977,32 @@ export class SceneEngine {
 
   private disposeBuiltZone(built: BuiltZoneResult) {
     const sharedMats = new Set(this.mats.materials);
+    const sharedTextures = new Set(this.mats.textures);
+    const mapFields = [
+      'map',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'aoMap',
+      'emissiveMap',
+      'alphaMap',
+      'bumpMap',
+      'displacementMap',
+    ] as const;
     built.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
         obj.geometry.dispose();
+        if (obj instanceof THREE.InstancedMesh && obj.instanceColor) {
+          obj.instanceColor = null;
+        }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => {
           if (m && !sharedMats.has(m)) {
+            const matRecord = m as unknown as Record<string, THREE.Texture | null>;
+            for (const field of mapFields) {
+              const tex = matRecord[field];
+              if (tex && !sharedTextures.has(tex)) tex.dispose();
+            }
             m.dispose();
           }
         });
@@ -985,15 +1027,21 @@ export class SceneEngine {
   private disposeCurrentZone() {
     this.disposeAllAdjacents();
     stopAllCassettes();
-    if (!this.currentZone) return;
-    this.disposeBuiltZone(this.currentZone);
-    this.scene.remove(this.currentZone.group);
+    if (this.currentZone) {
+      this.disposeBuiltZone(this.currentZone);
+      this.scene.remove(this.currentZone.group);
+    }
     this.currentZone = null;
+    this.clearCrosshairTarget();
     this.hoveredPick = null;
     this.hoveredPuzzleNode = null;
     this.hoveredDoorPortal = null;
     this.hoveredCabinet = null;
     this.hoveredCassette = null;
+    // Drop cached references to the unmounted zone so disposed objects are not retained.
+    this.floorSurfaceMeshes = [];
+    this.cachedMinimapObstacles = [];
+    this.currentSurface = getDefaultSurfaceForZone(this.currentZoneId);
     this.callbacks.onHoverBlueprintLabel(null);
   }
 
@@ -1050,7 +1098,9 @@ export class SceneEngine {
       const oldestKey = this.mountedAdjacents.keys().next().value;
       if (oldestKey && oldestKey !== portal.id) {
         const oldPortal = this.currentZone?.doorPortals?.find((p) => p.id === oldestKey);
-        if (oldPortal) oldPortal.isOpen = false;
+        // Restore the door leaf / occluders / slit visually right away instead of waiting
+        // for the openProgress damp to close, so the evicted doorway never shows an empty hole.
+        if (oldPortal) this.setPortalVisualOpenImmediate(oldPortal, false, false);
         this.disposeMountedAdjacent(oldestKey);
       }
     }
@@ -1180,6 +1230,10 @@ export class SceneEngine {
 
   public toggleCassette(cassette: CassetteTapeTarget) {
     const releaseOnEnded = () => {
+      // Guard against stale closures firing after the owning zone was unmounted:
+      // only mutate lamp / crosshair state when the cassette still belongs to the active zone.
+      const stillActive = this.currentZone?.cassettePlayers?.includes(cassette) ?? false;
+      if (!stillActive) return;
       cassette.isPlaying = false;
       syncCassetteLamp(cassette);
       this.callbacks.onCassetteToggled?.(cassette.label, false);
@@ -1235,6 +1289,15 @@ export class SceneEngine {
     this.currentZone = adj.built;
     this.currentZoneId = adj.targetZone;
     this.walkBounds = computeRoomWalkBounds(ZONE_MAP[this.currentZoneId], this.currentScale);
+
+    // Re-align eye height to the promoted zone's floor immediately so stair-level
+    // crossings don't hang in mid-air or sink through the floor before next-frame easing.
+    const promoteFloorY = sampleFloorElevation(this.fpState.x, this.fpState.z, this.walkBounds);
+    const promoteEyeH = Math.min(
+      this.walkBounds.ceilingY - 0.35,
+      this.fpState.crouching ? CROUCH_EYE_HEIGHT : STANDING_EYE_HEIGHT,
+    );
+    this.fpState.y = promoteFloorY + promoteEyeH;
 
     // 4) Keep the previous room mounted right behind the open return doorway so looking back reveals it!
     const newReturnPortal =
@@ -1440,6 +1503,9 @@ export class SceneEngine {
 
     this.walkBounds = computeRoomWalkBounds(ZONE_MAP[zoneId], this.currentScale);
     this.clearCrosshairTarget();
+    // Build floor / minimap spatial caches synchronously before the first tick so the
+    // first-frame surface raycast doesn't fall back to the default concrete texture.
+    this.rebuildZoneSpatialCaches();
 
     if (this.playMode && zoneId !== 'Z00') {
       const spec = ZONE_MAP[zoneId];
@@ -1491,7 +1557,6 @@ export class SceneEngine {
 
     this.footstepTracker = createFootstepTracker();
     this.currentSurface = getDefaultSurfaceForZone(zoneId);
-    this.rebuildZoneSpatialCaches();
     this.emitMinimapPose(true);
   }
 
@@ -1591,9 +1656,16 @@ export class SceneEngine {
 
     _flashTarget.copy(this.camera.position).addScaledVector(_lookDir, 7.5);
 
-    const k = 1 - Math.exp(-18 * delta);
-    this.flashlight.position.lerp(_flashPos, k);
-    this.flashlightTarget.position.lerp(_flashTarget, k);
+    if (this.flashlightSnap) {
+      // First frame after activation: snap directly to the camera so the beam doesn't swing in from a stale pose.
+      this.flashlight.position.copy(_flashPos);
+      this.flashlightTarget.position.copy(_flashTarget);
+      this.flashlightSnap = false;
+    } else {
+      const k = 1 - Math.exp(-18 * delta);
+      this.flashlight.position.lerp(_flashPos, k);
+      this.flashlightTarget.position.lerp(_flashTarget, k);
+    }
     this.flashlightTarget.updateMatrixWorld();
   }
 
@@ -1709,9 +1781,7 @@ export class SceneEngine {
     this.transitionActive = false;
     this.freeWalk = false;
     this.activeLookPointerId = null;
-    this.virtualMove.forward = 0;
-    this.virtualMove.right = 0;
-    this.virtualSprint = false;
+    this.clearInputState();
 
     if (enabled) {
       this.controls.enabled = false;
@@ -1747,6 +1817,7 @@ export class SceneEngine {
       this.flashlight.position.copy(this.camera.position);
       this.camera.getWorldDirection(_lookDir);
       this.flashlightTarget.position.copy(this.camera.position).addScaledVector(_lookDir, 6);
+      this.flashlightSnap = true;
       this.flashlight.visible = this.flashlightOn && this.currentZoneId !== 'Z00';
       this.renderer.domElement.style.cursor = 'crosshair';
       this.callbacks.onHoverBlueprintLabel(null);
@@ -1783,6 +1854,7 @@ export class SceneEngine {
   public setFlashlight(on: boolean) {
     this.flashlightOn = on;
     this.flashlight.visible = this.playMode && on && this.currentZoneId !== 'Z00';
+    if (this.flashlight.visible) this.flashlightSnap = true;
   }
 
   public setCrouching(on: boolean) {
@@ -2245,6 +2317,11 @@ export class SceneEngine {
 
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    // WebGL1 exposes no fence sync; fall back to a plain timeout instead of calling an undefined entry point.
+    if (typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
@@ -2475,6 +2552,8 @@ export class SceneEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
@@ -2487,6 +2566,7 @@ export class SceneEngine {
     this.scene.remove(this.flashlight, this.flashlightTarget);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.minimapPoseListeners.clear();
     this.controls.removeEventListener('start', this.handleControlStart);
     this.controls.dispose();
     this.disposeCurrentZone();

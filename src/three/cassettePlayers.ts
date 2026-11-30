@@ -53,6 +53,7 @@ export function playCassetteUrl(url: string, onEnded?: () => void): void {
 
 export function stopCassetteUrl(url: string): void {
   const el = audioElements.get(url);
+  endedHandlers.delete(url);
   if (!el) return;
   el.pause();
   el.currentTime = 0;
@@ -64,6 +65,7 @@ export function stopAllCassettes(): void {
     el.pause();
     el.currentTime = 0;
   }
+  endedHandlers.clear();
 }
 
 function enableInteractiveLayerRecursive(obj: THREE.Object3D): void {

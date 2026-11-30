@@ -10,6 +10,7 @@ interface LoadingScreenProps {
  * fetch — the remaining assets finish warming up in the cache.
  */
 export function LoadingScreen({ loaded, total, onSkip }: LoadingScreenProps) {
+  const preparing = total === 0;
   const ratio = total > 0 ? Math.min(1, loaded / total) : 0;
   const percent = Math.round(ratio * 100);
   return (
@@ -41,16 +42,18 @@ export function LoadingScreen({ loaded, total, onSkip }: LoadingScreenProps) {
 
         <div className="menu-enter space-y-2.5" style={{ animationDelay: '150ms' }}>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#325e51] to-[#8bc9b5] transition-[width] duration-200 ease-out"
-              style={{ width: `${percent}%` }}
-            />
+            {preparing ? (
+              <div className="loading-indeterminate h-full w-1/3 rounded-full bg-gradient-to-r from-[#325e51] to-[#8bc9b5]" />
+            ) : (
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#325e51] to-[#8bc9b5] transition-[width] duration-200 ease-out"
+                style={{ width: `${percent}%` }}
+              />
+            )}
           </div>
           <div className="flex items-center justify-between font-mono-tabular text-[11px] text-white/40">
-            <span>
-              {loaded} / {total}
-            </span>
-            <span>{percent}%</span>
+            <span>{preparing ? '準備載入資產…' : `${loaded} / ${total}`}</span>
+            <span>{preparing ? '…' : `${percent}%`}</span>
           </div>
         </div>
 

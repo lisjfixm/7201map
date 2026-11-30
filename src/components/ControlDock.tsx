@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FLOOR_META,
   MAIN_ROUTE_ORDER,
@@ -101,6 +101,26 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onEnterPlayMode,
 }) => {
   const [activePopover, setActivePopover] = useState<PopoverKind>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+
+  // Close the popover on outside pointer-down or Escape.
+  useEffect(() => {
+    if (!activePopover) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setActivePopover(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActivePopover(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activePopover]);
 
   const groupedZones = useMemo(() => {
     return FLOOR_ORDER.map((fk) => ({
@@ -129,6 +149,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
 
   return (
     <div
+      ref={dockRef}
       style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       className="fixed bottom-0 sm:bottom-4 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(1180px,95vw)] z-20 pointer-events-none select-none"
     >
@@ -219,9 +240,9 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             </div>
 
             <div className="divide-y divide-white/[0.06]">
-              {zone.connections.map((conn, idx) => (
+              {zone.connections.map((conn) => (
                 <button
-                  key={idx}
+                  key={conn.targetId ?? conn.label}
                   type="button"
                   disabled={!conn.targetId}
                   onClick={() => conn.targetId && handleStep(conn.targetId)}

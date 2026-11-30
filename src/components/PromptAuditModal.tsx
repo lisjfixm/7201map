@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CHECKLIST_C_ITEMS,
   CHECKLIST_SCALE_ITEMS,
@@ -20,6 +20,7 @@ import {
   type ZoneSpec,
 } from '../data/laboratoryData';
 import { IconCheck, IconClose, IconCopy } from './Icons';
+import { useDialogFocus } from './useDialogFocus';
 
 interface PromptAuditModalProps {
   open: boolean;
@@ -52,6 +53,25 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
   const [includeSubConn, setIncludeSubConn] = useState(false);
   const [includeMaterials, setIncludeMaterials] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [copyFail, setCopyFail] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const { rootRef } = useDialogFocus<HTMLDivElement>({ open, onClose });
+
+  // Clear the copy-feedback timer on unmount and reset state when the modal closes.
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+      setCopied(false);
+      setCopyFail(false);
+    }
+  }, [open]);
 
   const metrics = useMemo(() => getZoneScaledMetrics(zone, scalePreset), [zone, scalePreset]);
   const scaleSpec = SCALE_PRESETS[scalePreset];
@@ -101,17 +121,25 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
       : CHECKLIST_C_ITEMS.length + CHECKLIST_SCALE_ITEMS.length;
 
   const handleCopy = async () => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     try {
       await navigator.clipboard.writeText(composedPrompt);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      setCopyFail(false);
     } catch {
-      // Clipboard blocked
+      setCopied(false);
+      setCopyFail(true);
     }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      setCopyFail(false);
+      copyTimerRef.current = null;
+    }, 1600);
   };
 
   return (
     <div
+      ref={rootRef}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -232,14 +260,15 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                         </label>
                       )}
                       {(scalePreset === 'B' || scalePreset === 'C') && (
-                        <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <label className={`flex items-center gap-1.5 select-none ${autoSubConn ? 'opacity-70' : 'cursor-pointer'}`}>
                           <input
                             type="checkbox"
                             checked={effectiveSubConn}
+                            disabled={autoSubConn}
                             onChange={(e) => setIncludeSubConn(e.target.checked)}
                             className="accent-[#5fa38d]"
                           />
-                          <span>附加子區連接句</span>
+                          <span>附加子區連接句{autoSubConn && '（連接鏡頭自動附加）'}</span>
                         </label>
                       )}
                       <label className="flex items-center gap-1.5 cursor-pointer select-none">
@@ -258,10 +287,20 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#1e352e] hover:bg-[#28473e] text-xs text-[#e7f7f1] transition-colors cursor-pointer shrink-0"
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer shrink-0 ${
+                    copyFail
+                      ? 'bg-[#3a1d1b] hover:bg-[#4a2522] text-[#f5c2be]'
+                      : 'bg-[#1e352e] hover:bg-[#28473e] text-[#e7f7f1]'
+                  }`}
                 >
-                  {copied ? <IconCheck className="w-3.5 h-3.5 text-[#8bc9b5]" /> : <IconCopy className="w-3.5 h-3.5" />}
-                  <span>{copied ? '已複製至剪貼簿' : '複製整段提示詞'}</span>
+                  {copied ? (
+                    <IconCheck className="w-3.5 h-3.5 text-[#8bc9b5]" />
+                  ) : copyFail ? (
+                    <IconClose className="w-3.5 h-3.5 text-[#e07a74]" />
+                  ) : (
+                    <IconCopy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copied ? '已複製至剪貼簿' : copyFail ? '複製失敗' : '複製整段提示詞'}</span>
                 </button>
               </div>
 
@@ -357,8 +396,8 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                 <div className="space-y-2.5">
                   <h3 className="font-medium text-[#e4e7ea]">四面牆體與材質層次</h3>
                   <ul className="space-y-2 text-[#adb3bb] leading-relaxed">
-                    {zone.wallsSummary.map((line, i) => (
-                      <li key={i} className="pl-3.5 relative">
+                    {zone.wallsSummary.map((line) => (
+                      <li key={line} className="pl-3.5 relative">
                         <span className="absolute left-0 text-[#7cc4ab]">—</span>
                         {line}
                       </li>
@@ -375,8 +414,8 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                   <div className="space-y-1.5">
                     <h3 className="font-medium text-[#e4e7ea]">補充氛圍細節</h3>
                     <ul className="space-y-1.5 text-[#adb3bb]">
-                      {zone.addedDetails.map((d, i) => (
-                        <li key={i} className="pl-3.5 relative">
+                      {zone.addedDetails.map((d) => (
+                        <li key={d} className="pl-3.5 relative">
                           <span className="absolute left-0 text-[#8a939e]">·</span>
                           {d}
                         </li>
@@ -397,9 +436,9 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
-                  {CHECKLIST_C_ITEMS.map((item, idx) => (
+                  {CHECKLIST_C_ITEMS.map((item) => (
                     <div
-                      key={`c-${idx}`}
+                      key={item}
                       className="flex items-start gap-2.5 text-xs text-[#c5cbd3] py-1.5 border-b border-white/[0.05]"
                     >
                       <IconCheck className="w-3.5 h-3.5 text-[#7cc4ab] shrink-0 mt-0.5" />
@@ -407,9 +446,9 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                     </div>
                   ))}
                   {scalePreset !== 'F0' &&
-                    CHECKLIST_SCALE_ITEMS.map((item, idx) => (
+                    CHECKLIST_SCALE_ITEMS.map((item) => (
                       <div
-                        key={`s-${idx}`}
+                        key={item}
                         className="flex items-start gap-2.5 text-xs text-[#d6ede4] py-1.5 border-b border-[#5fa38d]/20"
                       >
                         <IconCheck className="w-3.5 h-3.5 text-[#8bc9b5] shrink-0 mt-0.5" />
@@ -455,9 +494,19 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                       return (
                         <tr
                           key={z.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`前往 ${z.id} ${z.name}`}
                           onClick={() => {
                             onJumpZone(z.id);
                             onClose();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onJumpZone(z.id);
+                              onClose();
+                            }
                           }}
                           className={`cursor-pointer transition-colors ${
                             isCurrent ? 'bg-[#1a2e28]' : 'hover:bg-white/[0.04]'

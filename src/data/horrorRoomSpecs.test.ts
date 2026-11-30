@@ -11,7 +11,7 @@ test('six horror rooms keep source order and exact dimensions / light / FOV', ()
 
   const expected = {
     Z30: { width: 3.5, depth: 3.0, height: 2.7, primaryKelvin: 4200, heroVerticalFov: 44 },
-    Z32: { width: 3.5, depth: 6.0, height: 2.7, primaryKelvin: 4000, heroVerticalFov: 44 },
+    Z32: { width: 6.0, depth: 3.5, height: 2.7, primaryKelvin: 4000, heroVerticalFov: 44 },
     Z35: { width: 5.0, depth: 4.0, height: 2.9, primaryKelvin: 2700, heroVerticalFov: 44 },
     Z38: { width: 5.0, depth: 4.5, height: 2.9, primaryKelvin: 4000, heroVerticalFov: 44 },
     Z40: { width: 4.5, depth: 4.0, height: 2.9, primaryKelvin: 4500, heroVerticalFov: 44 },

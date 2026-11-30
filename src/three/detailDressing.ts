@@ -1128,11 +1128,9 @@ export function applyZoneDetailDressing(
   );
 
   // --- 5. Subtle Physical Animation Hook ---
+  // Note: the shared puddle normal-map offset is driven exclusively by the engine tick
+  // (SceneEngine.renderFrame loop); this callback must not write the same texture offset.
   const animate = (elapsed: number, _delta: number, loopLevel: number) => {
-    // Micro shimmer on puddle normal map to feel like underground vibration / dripping air
-    mats.puddleRippleNormal.offset.x = Math.sin(elapsed * 0.28) * 0.04;
-    mats.puddleRippleNormal.offset.y = Math.cos(elapsed * 0.22) * 0.04;
-
     // Gentle airflow sway on dangling ceiling cables
     for (let i = 0; i < animatedCables.length; i++) {
       const item = animatedCables[i];

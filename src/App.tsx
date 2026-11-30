@@ -297,6 +297,11 @@ export default function App() {
   }, [crouching, sprintLocked, e1CountdownSec, zoneId, triggerMonologue]);
 
   const handleResetSave = useCallback(() => {
+    if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
+    if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
+    doorLoadTimerRef.current = null;
+    doorFadeTimerRef.current = null;
+    setDoorTransitionFade(false);
     const fresh = createInitialSaveState();
     setE1CountdownSec(null);
     if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
@@ -429,6 +434,12 @@ export default function App() {
     stopAllBgm();
     if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
     setMonoCaption(null);
+    if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
+    if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
+    doorLoadTimerRef.current = null;
+    doorFadeTimerRef.current = null;
+    setDoorTransitionFade(false);
+    setE1CountdownSec(null);
   }, []);
 
   const enterWakeSequence = useCallback(() => {
@@ -441,10 +452,18 @@ export default function App() {
     setScreen('loading');
     setPreloadProgress({ loaded: 0, total: 0 });
     preloadPromiseRef.current = preloadAllAudio((progress) => setPreloadProgress(progress));
-    void preloadPromiseRef.current.then(() => {
-      // Only hand off to the wake cutscene if the player has not skipped ahead.
-      if (screenRef.current === 'loading') enterWakeSequence();
-    });
+    void preloadPromiseRef.current
+      .then(() => {
+        // Only hand off to the wake cutscene if the player has not skipped ahead.
+        if (screenRef.current === 'loading') enterWakeSequence();
+      })
+      .catch(() => {
+        // Audio preload failure is non-fatal; proceed if still on the gate.
+        if (screenRef.current === 'loading') enterWakeSequence();
+      })
+      .finally(() => {
+        preloadPromiseRef.current = null;
+      });
   }, [enterWakeSequence]);
 
   const skipLoading = useCallback(() => {
@@ -892,7 +911,7 @@ export default function App() {
         }}
         className={`pointer-events-none fixed z-20 ${
           playMode
-            ? 'max-w-[calc(100vw-172px)] sm:max-w-[min(520px,52vw)]'
+            ? 'max-w-[min(520px,52vw)]'
             : 'right-4 sm:right-auto sm:max-w-[min(780px,82vw)]'
         }`}
       >
@@ -905,7 +924,7 @@ export default function App() {
             第 7201 面
           </h1>
           <span
-            className={`text-xs text-white/25 font-light ${playMode ? 'hidden sm:inline' : ''}`}
+            className={`text-xs text-white/35 font-light ${playMode ? 'hidden sm:inline' : ''}`}
             aria-hidden="true"
           >
             /
@@ -920,7 +939,7 @@ export default function App() {
 
         {!playMode && (
           <div className="mt-1.5 space-y-1">
-            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono-tabular text-[#9ca4ae] tracking-wide">
+            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono-tabular text-[#a7b0ba] tracking-wide">
               <span className="text-[#8bc9b5]">{APP_VERSION}</span>
               <span className="text-white/20" aria-hidden="true">·</span>
               <span className="text-[#c8a56a]">{scaleSpec.shortLabel} · {scaleSpec.areaLabel}</span>

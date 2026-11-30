@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MATERIAL_CARDS, MATERIAL_PROMPTS_EN, type MaterialId } from '../data/laboratoryData';
 import { getMaterialCardPreviewUrl } from '../three/materials';
 import { IconCheck, IconClose, IconCopy } from './Icons';
+import { useDialogFocus } from './useDialogFocus';
 
 interface MaterialDrawerProps {
   open: boolean;
@@ -17,6 +18,25 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   const [selectedId, setSelectedId] = useState<MaterialId>('M01');
   const [promptLang, setPromptLang] = useState<'en' | 'cn'>('en');
   const [copiedId, setCopiedId] = useState<MaterialId | null>(null);
+  const [copyFailId, setCopyFailId] = useState<MaterialId | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const { rootRef } = useDialogFocus<HTMLDivElement>({ open, onClose });
+
+  // Clear the copy-feedback timer on unmount and reset state whenever the drawer closes.
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+      setCopiedId(null);
+      setCopyFailId(null);
+    }
+  }, [open]);
 
   const previews = useMemo(() => {
     if (!open) return {} as Record<MaterialId, string>;
@@ -34,17 +54,25 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
     promptLang === 'en' ? selected.promptEn || MATERIAL_PROMPTS_EN[selected.id] : selected.promptCn;
 
   const handleCopy = async (id: MaterialId, text: string) => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 1600);
+      setCopyFailId(null);
     } catch {
-      // Clipboard blocked in restricted frame
+      setCopiedId(null);
+      setCopyFailId(id);
     }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId(null);
+      setCopyFailId(null);
+      copyTimerRef.current = null;
+    }, 1600);
   };
 
   return (
     <div
+      ref={rootRef}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -215,12 +243,21 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy(selected.id, promptText)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1e352e] hover:bg-[#28473e] text-xs text-[#e7f7f1] transition-colors cursor-pointer"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
+                    copyFailId === selected.id
+                      ? 'bg-[#3a1d1b] hover:bg-[#4a2522] text-[#f5c2be]'
+                      : 'bg-[#1e352e] hover:bg-[#28473e] text-[#e7f7f1]'
+                  }`}
                 >
                   {copiedId === selected.id ? (
                     <>
                       <IconCheck className="w-3.5 h-3.5 text-[#8bc9b5]" />
                       <span>已複製</span>
+                    </>
+                  ) : copyFailId === selected.id ? (
+                    <>
+                      <IconClose className="w-3.5 h-3.5 text-[#e07a74]" />
+                      <span>複製失敗</span>
                     </>
                   ) : (
                     <>

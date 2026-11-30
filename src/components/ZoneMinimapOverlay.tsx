@@ -25,6 +25,9 @@ export const ZoneMinimapOverlay: React.FC<ZoneMinimapOverlayProps> = ({
 }) => {
   const playerGroupRef = useRef<SVGGElement | null>(null);
   const coordTextRef = useRef<HTMLSpanElement | null>(null);
+  // Capture the opening pose once on mount; it must not re-trigger the subscription
+  // when the parent re-renders with a fresh object reference.
+  const initialPoseRef = useRef(initialPose);
 
   const proj = useMemo(
     () => computeMinimapProjection(snapshot.roomWidth, snapshot.roomDepth, VIEW_SIZE, PADDING),
@@ -47,9 +50,9 @@ export const ZoneMinimapOverlay: React.FC<ZoneMinimapOverlayProps> = ({
       }
     };
 
-    applyPose(initialPose);
+    applyPose(initialPoseRef.current);
     return subscribePose(applyPose);
-  }, [initialPose, proj, subscribePose]);
+  }, [proj, subscribePose]);
 
   const initialPos = projectWorldToMinimap(initialPose.x, initialPose.z, proj);
   const initialDeg = computePlayerHeadingDeg(initialPose.yaw);
