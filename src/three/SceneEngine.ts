@@ -1182,6 +1182,31 @@ export class SceneEngine {
     }
   }
 
+  /**
+   * Locally refreshes only the minimap footprint rect for a single archive cabinet after
+   * toggling its open/closed model. Floor surface caches are unaffected by drawer state, so
+   * they stay intact instead of running a full zone traverse.
+   */
+  private refreshCabinetMinimapObstacle(cabinet: ArchiveCabinetTarget): void {
+    const active = cabinet.isOpen ? cabinet.openCollider : cabinet.closedCollider;
+    const rect: MinimapObstacleRect = {
+      id: active.id,
+      x: (active.minX + active.maxX) * 0.5,
+      z: (active.minZ + active.maxZ) * 0.5,
+      w: active.maxX - active.minX,
+      d: active.maxZ - active.minZ,
+    };
+    const closedId = cabinet.closedCollider.id;
+    const openId = cabinet.openCollider.id;
+    const idx = this.cachedMinimapObstacles.findIndex((o) => o.id === closedId || o.id === openId);
+    if (idx >= 0) {
+      this.cachedMinimapObstacles[idx] = rect;
+    } else if (this.cachedMinimapObstacles.length < 40) {
+      this.cachedMinimapObstacles.push(rect);
+    }
+    this.emitMinimapSnapshot();
+  }
+
   public toggleArchiveCabinet(cabinet: ArchiveCabinetTarget) {
     const nextOpen = toggleArchiveCabinetTarget(cabinet);
 
@@ -1215,7 +1240,7 @@ export class SceneEngine {
       this.emitMinimapPose(true);
     }
 
-    this.rebuildZoneSpatialCaches();
+    this.refreshCabinetMinimapObstacle(cabinet);
     this.callbacks.onCabinetToggled?.(cabinet.label, nextOpen);
     if (this.playMode) {
       this.scanCrosshairTarget();
@@ -1968,6 +1993,7 @@ export class SceneEngine {
     for (const box of getActiveZoneColliders(this.currentZone)) {
       if (obstacles.length >= 40) break;
       obstacles.push({
+        id: box.id,
         x: (box.minX + box.maxX) * 0.5,
         z: (box.minZ + box.maxZ) * 0.5,
         w: box.maxX - box.minX,

@@ -60,7 +60,7 @@ const TAPE_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/`;
 const TAPE_FILES = ['tape_01_copy.m4a', 'tape_01_en_project_mirror.m4a'];
 
 /** Every downloadable audio asset, used by the boot preloader. */
-function allAudioUrls(): string[] {
+export function allAudioUrls(): string[] {
   const themes = Object.values(THEME_FILE).map((f) => BGM_BASE + f);
   const stings = Object.values(STING_FILE).map((f) => BGM_BASE + f);
   const tapes = TAPE_FILES.map((f) => TAPE_BASE + f);
@@ -124,7 +124,7 @@ const MOUTH_ZONES = new Set<ZoneId>(['Z18', 'Z19', 'Z20']);
 const SECURITY_ZONES = new Set<ZoneId>(['Z30', 'Z38']);
 const STEALTH_ZONES = new Set<ZoneId>(['Z23', 'Z24', 'Z35', 'Z43']);
 
-function themeForZone(zoneId: ZoneId): ThemeKey {
+export function themeForZone(zoneId: ZoneId): ThemeKey {
   if (zoneId === 'Z00') return 'title';
   if (EAR_ZONES.has(zoneId)) return 'ear';
   if (EYE_ZONES.has(zoneId)) return 'eye';
@@ -133,6 +133,16 @@ function themeForZone(zoneId: ZoneId): ThemeKey {
   if (SECURITY_ZONES.has(zoneId)) return 'security';
   if (STEALTH_ZONES.has(zoneId)) return 'stealth';
   return 'exploration';
+}
+
+/**
+ * Resolve the active bed key from zone + state. State tracks override the zone
+ * theme while a stealth / suspicion / chase moment holds; exploration falls
+ * back to the zone theme. Pure helper (no module state) for tests.
+ */
+export function resolveBedKey(zoneId: ZoneId, state: BgmState): ThemeKey {
+  if (state !== 'exploration') return state;
+  return themeForZone(zoneId);
 }
 
 const bedElements = new Map<ThemeKey, HTMLAudioElement>();
@@ -190,11 +200,7 @@ function getStingElement(kind: keyof typeof STING_FILE): HTMLAudioElement | null
 }
 
 function targetBedKey(): ThemeKey {
-  if (currentState !== 'exploration') {
-    // State tracks reuse the same key space as themes.
-    return currentState;
-  }
-  return themeForZone(currentZone);
+  return resolveBedKey(currentZone, currentState);
 }
 
 function fadeTo(el: HTMLAudioElement, target: number, seconds: number): void {

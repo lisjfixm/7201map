@@ -342,6 +342,9 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             <span className="text-white/20" aria-hidden="true">·</span>
             <span className="font-mono-tabular text-[#d5dce3]">E</span>
             <span>互動與開門</span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-[#d5dce3]">P</span>
+            <span>卷宗</span>
             {showTestMinimap && (
               <>
                 <span className="text-white/20" aria-hidden="true">·</span>

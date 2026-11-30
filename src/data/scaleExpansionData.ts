@@ -660,7 +660,7 @@ export function getZoneScaledMetrics(zone: ZoneSpec, scale: ScalePreset): ZoneSc
   if (zone.id === 'Z00') {
     const labelSuffix =
       scale === 'F0'
-        ? '基準 F0（30 區）'
+        ? '基準 F0（37 區）'
         : scale === 'A'
           ? 'A 版 2× 面積（單一區）'
           : scale === 'B'

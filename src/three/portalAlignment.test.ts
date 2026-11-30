@@ -16,7 +16,9 @@ import {
   computeAdjacentRoomTransform,
   detectPortalThresholdCrossing,
   findMatchingReturnPortal,
+  normalizeAngle,
   rotateVecY,
+  transformPointToAdjacentLocal,
   transformPlayerAcrossPortal,
   worldPointToWallLocalU,
 } from './portalAlignment';
@@ -202,5 +204,79 @@ describe('portalAlignment rigid room-to-room connectivity', () => {
     assertClose(worldPointToWallLocalU('south', [0.95, 0, 2.25]), -0.95);
     assertClose(worldPointToWallLocalU('east', [9.0, 0, 0.75]), 0.75);
     assertClose(worldPointToWallLocalU('west', [-9.0, 0, 0.75]), -0.75);
+  });
+
+  it('normalizes angles into [-π, π] and preserves zero', () => {
+    assertClose(normalizeAngle(0), 0);
+    assertClose(normalizeAngle(Math.PI * 3), Math.PI, 1e-9);
+    assertClose(normalizeAngle(-Math.PI * 3), -Math.PI, 1e-9);
+    assertClose(normalizeAngle(Math.PI + 0.4), -Math.PI + 0.4, 1e-9);
+    assertClose(normalizeAngle(-Math.PI - 0.4), Math.PI - 0.4, 1e-9);
+  });
+
+  it('rotateVecY keeps the vector unchanged at angle 0 and round-trips arbitrary angles', () => {
+    const v: [number, number, number] = [1.2, 0.8, -0.6];
+    const identity = rotateVecY(v, 0);
+    assertClose(identity[0], v[0], 1e-9);
+    assertClose(identity[1], v[1], 1e-9);
+    assertClose(identity[2], v[2], 1e-9);
+
+    const theta = 0.73;
+    const rotated = rotateVecY(v, theta);
+    const back = rotateVecY(rotated, -theta);
+    assertClose(back[0], v[0], 1e-9);
+    assertClose(back[1], v[1], 1e-9);
+    assertClose(back[2], v[2], 1e-9);
+  });
+
+  it('transformPointToAdjacentLocal inverts the world = offset + RotY(θ)·local frame', () => {
+    const offset: [number, number, number] = [2.4, 1.7, -1.1];
+    const theta = 1.15;
+    const local: [number, number, number] = [0.35, 0.1, -0.28];
+
+    // world = offset + RotY(theta)·local
+    const rotated = rotateVecY(local, theta);
+    const world: [number, number, number] = [
+      offset[0] + rotated[0],
+      offset[1] + rotated[1],
+      offset[2] + rotated[2],
+    ];
+
+    const recovered = transformPointToAdjacentLocal(world, offset, theta);
+    assertClose(recovered[0], local[0], 1e-9);
+    assertClose(recovered[1], local[1], 1e-9);
+    assertClose(recovered[2], local[2], 1e-9);
+  });
+
+  it('threshold crossing requires both outward depth past the plane and lateral alignment inside the aperture', () => {
+    const portalA = computeDoorPortalSpecs(ZONE_MAP.Z01, 'F0').find((p) => p.targetZone === 'Z02')!;
+    const ap: OpenDoorAperture = {
+      id: portalA.id,
+      side: portalA.side,
+      targetZone: portalA.targetZone,
+      wallPosition: portalA.wallPosition,
+      normal: portalA.normal,
+      width: portalA.width,
+      floorY: portalA.floorY,
+    };
+
+    // Still inside the room (negative outward depth): no crossing
+    const inside = detectPortalThresholdCrossing(ap.wallPosition[0], ap.wallPosition[2] + 0.4, [ap]);
+    assert.equal(inside, null);
+
+    // Past the plane but laterally outside the doorway width: no crossing
+    const passHalfW = Math.max(0.32, ap.width * 0.5);
+    const outsideX = ap.wallPosition[0] + passHalfW + 0.25;
+    const beside = detectPortalThresholdCrossing(outsideX, ap.wallPosition[2] - 0.2, [ap]);
+    assert.equal(beside, null);
+
+    // Past the plane and inside the aperture: crossing detected
+    const crossed = detectPortalThresholdCrossing(
+      ap.wallPosition[0],
+      ap.wallPosition[2] - PORTAL_CROSS_DEPTH - 0.05,
+      [ap],
+    );
+    assert.ok(crossed);
+    assert.equal(crossed.targetZone, 'Z02');
   });
 });

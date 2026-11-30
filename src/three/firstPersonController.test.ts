@@ -112,3 +112,91 @@ test('computeYawPitchFromLook aligns camera forward vector and clamps extreme pi
   const extremeUp = computeYawPitchFromLook([0, 0, 0], [0, 100, -0.01]);
   assert.ok(extremeUp.pitch <= MAX_PITCH + 0.0001);
 });
+
+test('zero input applies friction so residual velocity decays to a stop and velocity is carried in state', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+  let state = makeInitialState({ x: 0, z: 0, yaw: 0, velX: 2.0, velZ: 0 });
+
+  let prevSpeed = Math.hypot(state.velX ?? 0, state.velZ ?? 0);
+  for (let i = 0; i < 30; i++) {
+    const res = stepFirstPersonMotion(
+      state,
+      { forward: 0, right: 0, sprint: false, crouch: false },
+      bounds,
+      0.05,
+    );
+    state = res.nextState;
+    assert.notEqual(state.velX, undefined, 'nextState should retain planar velX');
+    assert.notEqual(state.velZ, undefined, 'nextState should retain planar velZ');
+    const speed = Math.hypot(state.velX ?? 0, state.velZ ?? 0);
+    assert.ok(speed <= prevSpeed + 1e-6, `friction should not accelerate (${speed} > ${prevSpeed})`);
+    prevSpeed = speed;
+  }
+
+  assert.ok(prevSpeed < 0.05, `residual drift should settle near zero, got ${prevSpeed}`);
+  assert.ok(Math.abs(state.x) < 0.3 && Math.abs(state.z) < 0.3, 'coasting without input barely moves');
+});
+
+test('partial input scales target speed and over-diagonal input is normalized to unit magnitude', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+
+  // Full forward input
+  let full = makeInitialState({ x: 0, z: 0, yaw: 0 });
+  for (let i = 0; i < 24; i++) {
+    full = stepFirstPersonMotion(
+      full,
+      { forward: 1, right: 0, sprint: false, crouch: false },
+      bounds,
+      0.05,
+    ).nextState;
+  }
+
+  // Half forward input: target velocity scaled by inputScale = 0.5
+  let half = makeInitialState({ x: 0, z: 0, yaw: 0 });
+  for (let i = 0; i < 24; i++) {
+    half = stepFirstPersonMotion(
+      half,
+      { forward: 0.5, right: 0, sprint: false, crouch: false },
+      bounds,
+      0.05,
+    ).nextState;
+  }
+
+  const fullDist = Math.hypot(full.x, full.z);
+  const halfDist = Math.hypot(half.x, half.z);
+  assert.ok(halfDist < fullDist, 'half input should cover less ground than full input');
+  assert.ok(halfDist > fullDist * 0.35, 'half input still produces meaningful motion');
+
+  // Over-diagonal input (1, 1) has magnitude √2 > 1; it must normalize, not exceed walk speed
+  const diag = stepFirstPersonMotion(
+    makeInitialState({ x: 0, z: 0, yaw: 0 }),
+    { forward: 1, right: 1, sprint: false, crouch: false },
+    bounds,
+    0.05,
+  );
+  assert.ok(diag.speed <= 2.45 + 0.25, 'diagonal input must not exceed walk speed materially');
+});
+
+test('sprint walks faster than normal walk, which walks faster than crouch, for identical input', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z02, 'F0');
+
+  const runStance = (crouch: boolean, sprint: boolean) => {
+    let state = makeInitialState({ x: 0, z: 0, yaw: -Math.PI / 2 });
+    for (let i = 0; i < 30; i++) {
+      state = stepFirstPersonMotion(
+        state,
+        { forward: 1, right: 0, sprint, crouch },
+        bounds,
+        0.05,
+      ).nextState;
+    }
+    return Math.hypot(state.x, state.z);
+  };
+
+  const crouchDist = runStance(true, false);
+  const walkDist = runStance(false, false);
+  const sprintDist = runStance(false, true);
+
+  assert.ok(crouchDist < walkDist, 'crouch slower than walk');
+  assert.ok(walkDist < sprintDist, 'walk slower than sprint');
+});

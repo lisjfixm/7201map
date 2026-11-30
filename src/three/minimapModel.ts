@@ -3,6 +3,7 @@ import type { CardinalSide } from './firstPersonController';
 import type { FootstepSurface } from './footstepSystem';
 
 export interface MinimapObstacleRect {
+  id?: string;
   x: number;
   z: number;
   w: number;

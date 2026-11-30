@@ -1384,14 +1384,7 @@ export function addInstancedZoneClutter(
   // 3) Low-contrast scuff / stain decals on floor
   if (scuffCount > 0) {
     const geo = new THREE.PlaneGeometry(0.65, 0.32);
-    const mat = new THREE.MeshBasicMaterial({
-      map: mats.contactShadowTex,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
+    const mat = mats.scuffDecalMat;
     const mesh = new THREE.InstancedMesh(geo, mat, scuffCount);
     for (let i = 0; i < scuffCount; i++) {
       const x = bounds.minX + rng() * (bounds.maxX - bounds.minX);

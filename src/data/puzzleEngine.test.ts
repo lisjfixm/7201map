@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  STORAGE_KEY,
   collectClueDocument,
   createInitialSaveState,
   getMainlineEnhancementState,
   interactWithPuzzleNode,
+  loadSaveStateFromStorage,
+  persistSaveState,
 } from './puzzleEngine.ts';
-import { PUZZLE_ORDER } from './puzzleData.ts';
+import { PUZZLE_DEFINITIONS, PUZZLE_ORDER, type PuzzleId } from './puzzleData.ts';
 
 test('Z22 boiler valve puzzle enforces red -> yellow -> green order and resets on wrong order', () => {
   let state = createInitialSaveState();
@@ -101,4 +104,176 @@ test('Z29 four-sense statues unlock true ending door and clue collection is idem
   }
   assert.equal(getMainlineEnhancementState(state, 5).z29TrueDoorUnlocked, true);
   assert.equal(PUZZLE_ORDER.length, 9);
+});
+
+test('Z23 dossier drawers follow red -> blue -> yellow and auto-grant the E1 dossier', () => {
+  let state = createInitialSaveState();
+
+  // Wrong order vents and resets the drawer progress.
+  const bad = interactWithPuzzleNode(state, 'Z23', 'Z23-drawer-yellow', 1);
+  assert.equal(bad.outcome, 'error');
+  assert.equal(bad.nextState.puzzleStepProgress.Z23?.length, 0);
+
+  for (const nodeId of ['Z23-drawer-red', 'Z23-drawer-blue', 'Z23-drawer-yellow']) {
+    const res = interactWithPuzzleNode(state, 'Z23', nodeId, 1);
+    assert.notEqual(res.outcome, 'error');
+    state = res.nextState;
+  }
+  assert.ok(state.puzzlesSolved.includes('Z23'));
+  assert.ok(state.filesCollected.includes('DOC-23-DOSSIER'));
+  const enh = getMainlineEnhancementState(state, 1);
+  assert.equal(enh.e1CluesCollected, 1);
+});
+
+test('Z25 cage ventilation follows censer -> fogger -> rack latch', () => {
+  let state = createInitialSaveState();
+
+  // Wrong order thickens the fog and resets.
+  const bad = interactWithPuzzleNode(state, 'Z25', 'Z25-fogger-right', 1);
+  assert.equal(bad.outcome, 'error');
+
+  for (const nodeId of ['Z25-censer-left', 'Z25-fogger-right', 'Z25-rack-latch']) {
+    const res = interactWithPuzzleNode(state, 'Z25', nodeId, 1);
+    assert.notEqual(res.outcome, 'error');
+    state = res.nextState;
+  }
+  assert.ok(state.puzzlesSolved.includes('Z25'));
+});
+
+test('Z28 badge panel follows left -> mid -> right and auto-grants the manuscript', () => {
+  let state = createInitialSaveState();
+  let solved: ReturnType<typeof interactWithPuzzleNode> | undefined;
+
+  for (const nodeId of ['Z28-badge-left', 'Z28-badge-mid', 'Z28-badge-right']) {
+    solved = interactWithPuzzleNode(state, 'Z28', nodeId, 1);
+    state = solved.nextState;
+  }
+  assert.equal(solved?.outcome, 'solved');
+  assert.equal(solved?.unlockedClueId, 'DOC-28-MANUSCRIPT');
+  assert.ok(state.filesCollected.includes('DOC-28-MANUSCRIPT'));
+});
+
+test('rewardGrantMap covers the three room-specific reward documents', () => {
+  const expected: Partial<Record<PuzzleId, string>> = {
+    Z23: 'DOC-23-DOSSIER',
+    Z24: 'DOC-24-CABLE',
+    Z28: 'DOC-28-MANUSCRIPT',
+  };
+  for (const [puzzleId, clueId] of Object.entries(expected) as Array<[PuzzleId, string]>) {
+    let state = createInitialSaveState();
+    const def = PUZZLE_DEFINITIONS[puzzleId];
+    let last: ReturnType<typeof interactWithPuzzleNode> | undefined;
+    for (const nodeId of def.expectedSequence) {
+      last = interactWithPuzzleNode(state, puzzleId, nodeId, 1);
+      state = last.nextState;
+    }
+    assert.equal(last?.outcome, 'solved', puzzleId);
+    assert.ok(state.filesCollected.includes(clueId), `${puzzleId} grants ${clueId}`);
+    assert.equal(last?.unlockedClueId, clueId);
+  }
+});
+
+test('an already-solved puzzle returns already_solved without changing state', () => {
+  let state = createInitialSaveState();
+  for (const nodeId of ['Z27-lever-1', 'Z27-lever-2', 'Z27-lever-3']) {
+    state = interactWithPuzzleNode(state, 'Z27', nodeId, 1).nextState;
+  }
+  assert.ok(state.puzzlesSolved.includes('Z27'));
+
+  const before = JSON.stringify(state);
+  const again = interactWithPuzzleNode(state, 'Z27', 'Z27-lever-1', 1);
+  assert.equal(again.outcome, 'already_solved');
+  assert.equal(JSON.stringify(again.nextState), before);
+});
+
+test('collecting an unknown clue returns error and leaves state unchanged; repeats are idempotent', () => {
+  const state = createInitialSaveState();
+  const missing = collectClueDocument(state, 'DOC-DOES-NOT-EXIST');
+  assert.equal(missing.outcome, 'error');
+  assert.deepEqual(missing.nextState.filesCollected, []);
+
+  const first = collectClueDocument(state, 'DOC-09-TAPE');
+  assert.equal(first.outcome, 'clue_collected');
+  const second = collectClueDocument(first.nextState, 'DOC-09-TAPE');
+  assert.equal(second.outcome, 'clue_collected');
+  assert.equal(second.nextState.filesCollected.length, 1);
+});
+
+test('interacting with an unknown puzzle node returns error', () => {
+  const state = createInitialSaveState();
+  const res = interactWithPuzzleNode(state, 'Z22', 'Z22-valve-does-not-exist', 1);
+  assert.equal(res.outcome, 'error');
+  assert.equal(res.nextState, state);
+});
+
+function stubStorage(store: Record<string, string>): void {
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => (key in store ? store[key] : null),
+      setItem: (key: string, value: string) => {
+        store[key] = value;
+      },
+    },
+  };
+}
+
+function restoreWindow(): void {
+  delete (globalThis as unknown as Record<string, unknown>).window;
+}
+
+test('loadSaveStateFromStorage tolerates corrupted / malformed saves', () => {
+  // Malformed JSON falls back to a fresh initial state.
+  stubStorage({ [STORAGE_KEY]: '{ this is not valid json' });
+  let state = loadSaveStateFromStorage();
+  assert.deepEqual(state.filesCollected, []);
+  assert.deepEqual(state.puzzlesSolved, []);
+  assert.deepEqual(state.puzzleStepProgress, {});
+  assert.deepEqual(state.heardMonologues, []);
+
+  // Missing key also yields the initial state.
+  stubStorage({});
+  state = loadSaveStateFromStorage();
+  assert.deepEqual(state.puzzlesSolved, []);
+  restoreWindow();
+});
+
+test('loadSaveStateFromStorage validates progress arrays, puzzle ids and string entries', () => {
+  stubStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      puzzlesSolved: ['Z23', 'NOT_A_PUZZLE', 42],
+      puzzleStepProgress: { Z23: ['Z23-drawer-red'], Z25: 'not-an-array', Z07_E1: ['seg'] },
+      filesCollected: ['DOC-08-NOTE', 42, null],
+      heardMonologues: ['mono_01', 7],
+      e5BackupCable: true,
+      gameLang: 'en',
+    }),
+  });
+  const state = loadSaveStateFromStorage();
+
+  assert.deepEqual(state.puzzlesSolved, ['Z23']);
+  assert.deepEqual(state.puzzleStepProgress.Z23, ['Z23-drawer-red']);
+  assert.equal(state.puzzleStepProgress.Z25, undefined);
+  assert.deepEqual(state.puzzleStepProgress.Z07_E1, ['seg']);
+  assert.deepEqual(state.filesCollected, ['DOC-08-NOTE']);
+  assert.deepEqual(state.heardMonologues, ['mono_01']);
+  assert.equal(state.e5BackupCable, true);
+  assert.equal(state.gameLang, 'en');
+  restoreWindow();
+});
+
+test('persistSaveState then loadSaveStateFromStorage round-trips a valid save', () => {
+  const state = createInitialSaveState();
+  state.filesCollected = ['DOC-01-DIARY'];
+  state.puzzlesSolved = ['Z22'];
+  state.heardMonologues = ['mono_02_corridor_z02'];
+  state.gameLang = 'en';
+
+  stubStorage({});
+  persistSaveState(state);
+  const restored = loadSaveStateFromStorage();
+  assert.deepEqual(restored.filesCollected, ['DOC-01-DIARY']);
+  assert.deepEqual(restored.puzzlesSolved, ['Z22']);
+  assert.deepEqual(restored.heardMonologues, ['mono_02_corridor_z02']);
+  assert.equal(restored.gameLang, 'en');
+  restoreWindow();
 });

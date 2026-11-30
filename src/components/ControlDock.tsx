@@ -159,7 +159,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
-        {/* Popover 1: Full Z00–Z32 Architectural Zone Directory */}
+        {/* Popover 1: Full architectural zone directory */}
         {!collapsed && activePopover === 'zones' && (
           <div className="pointer-events-auto mb-2.5 studio-panel border border-white/[0.1] rounded-lg p-4 sm:p-5 max-h-[50dvh] sm:max-h-[58vh] overflow-y-auto overscroll-contain thin-scroll animate-panel-reveal">
             <div className="flex items-baseline justify-between gap-3 pb-3 mb-4 border-b border-white/[0.08]">
@@ -168,7 +168,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   設施空間目錄
                 </h2>
                 <span className="text-[11px] font-mono-tabular text-[#8a939e]">
-                  Z00 總圖 · Z01–Z32 共 33 區
+                  Z00 總圖 · 其餘 {ZONES.filter((z) => z.id !== 'Z00').length} 區
                 </span>
               </div>
               <button
@@ -249,7 +249,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   className={`w-full text-left px-3 py-2.5 rounded-md text-xs transition-colors flex items-center justify-between gap-3 ${
                     conn.targetId
                       ? 'hover:bg-white/[0.05] text-[#eceef0] cursor-pointer'
-                      : 'text-[#6c737c] cursor-not-allowed'
+                      : 'text-[#8a939e] cursor-not-allowed'
                   }`}
                 >
                   <div className="min-w-0">
@@ -577,7 +577,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               >
                 <IconDoor className="w-3.5 h-3.5 text-[#9ca4ae]" />
                 <span>接口</span>
-                <span className="font-mono-tabular text-[11px] text-[#7e8792]">
+                <span className="font-mono-tabular text-[11px] text-[#8a939e]">
                   {zone.connections.length}
                 </span>
               </button>

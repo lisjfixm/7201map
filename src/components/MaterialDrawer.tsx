@@ -73,12 +73,16 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   return (
     <div
       ref={rootRef}
+      onClick={onClose}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="程序化材質標本圖集"
     >
-      <div className="w-full max-w-5xl max-h-[90dvh] sm:max-h-[85vh] studio-panel border border-white/[0.11] rounded-lg flex flex-col overflow-hidden animate-panel-reveal">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-5xl max-h-[90dvh] sm:max-h-[85vh] studio-panel border border-white/[0.11] rounded-lg flex flex-col overflow-hidden animate-panel-reveal"
+      >
         {/* Editorial Header */}
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-white/[0.08]">
           <div className="min-w-0">

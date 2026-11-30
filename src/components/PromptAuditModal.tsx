@@ -140,12 +140,16 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
   return (
     <div
       ref={rootRef}
+      onClick={onClose}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="建築規格與自檢總表"
     >
-      <div className="w-full max-w-5xl max-h-[90dvh] sm:max-h-[86vh] studio-panel border border-white/[0.11] rounded-lg flex flex-col overflow-hidden animate-panel-reveal">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-5xl max-h-[90dvh] sm:max-h-[86vh] studio-panel border border-white/[0.11] rounded-lg flex flex-col overflow-hidden animate-panel-reveal"
+      >
         {/* Editorial Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-white/[0.08]">
           <div className="flex items-baseline gap-2.5 min-w-0">

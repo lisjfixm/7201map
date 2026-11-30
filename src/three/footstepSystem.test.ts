@@ -86,8 +86,7 @@ test('footstep synthesis produces distinct randomized parameters across surfaces
   assert.ok(freqs.size >= 5, 'randomized pitch varies across steps');
 });
 
-test('velocity tracker suppresses footsteps when idle and triggers proportionally when moving', () => {
-  const rng = makeSeededRng(42);
+test('velocity tracker suppresses footsteps when idle and triggers proportionally when moving', () => {  const rng = makeSeededRng(42);
   let state = createFootstepTracker();
 
   // Idle / pushing into wall (speed below threshold) never fires footsteps
@@ -131,4 +130,60 @@ test('velocity tracker suppresses footsteps when idle and triggers proportionall
     }
   }
   assert.ok(count >= 3 && count <= 6, `expected 3–6 footsteps over 2s walk, got ${count}`);
+});
+
+test('surface classification falls back to the zone default for null, unknown and empty tags, and is case-insensitive', () => {
+  assert.equal(classifySurfaceType(null, 'Z07'), 'metal');
+  assert.equal(classifySurfaceType(undefined, 'Z23'), 'wood');
+  assert.equal(classifySurfaceType('', 'Z10'), 'concrete');
+  assert.equal(classifySurfaceType('plasmaRelay', 'Z24'), 'rubber');
+
+  // Case-insensitive keyword matches
+  assert.equal(classifySurfaceType('STEELGrating', 'Z01'), 'metal');
+  assert.equal(classifySurfaceType('WoodPlank', 'Z01'), 'wood');
+  assert.equal(classifySurfaceType('WetPuddle', 'Z01'), 'water');
+  assert.equal(classifySurfaceType('RubberMatting', 'Z01'), 'rubber');
+});
+
+test('tracker cooldown blocks immediate retrigger and partial stride decays when stopped', () => {
+  const rng = makeSeededRng(9);
+  let state = createFootstepTracker();
+
+  // Walk until the first footstep fires, then the cooldown must suppress an instant repeat
+  let first: ReturnType<typeof stepFootstepTracker>['triggered'] = null;
+  for (let i = 0; i < 20; i++) {
+    const res = stepFootstepTracker(
+      state,
+      { speed: 2.45, distanceMoved: 2.45 * 0.05, dt: 0.05, crouching: false, sprinting: false, surface: 'tile' },
+      rng,
+    );
+    state = res.nextState;
+    if (res.triggered) {
+      first = res.triggered;
+      break;
+    }
+  }
+  assert.ok(first, 'walking should fire at least one footstep');
+  assert.ok(state.cooldownSec > 0, 'cooldown should be armed after a trigger');
+
+  // Same frame-equivalent follow-up inside cooldown must not trigger again
+  const duringCooldown = stepFootstepTracker(
+    state,
+    { speed: 2.45, distanceMoved: 2.45 * 0.05, dt: 0.01, crouching: false, sprinting: false, surface: 'tile' },
+    rng,
+  );
+  assert.equal(duringCooldown.triggered, null, 'cooldown suppresses the next footstep');
+
+  // Stopped: partial stride accumulator gently decays instead of stalling
+  let stopped = { ...state, distanceAccum: 0.6 };
+  for (let i = 0; i < 20; i++) {
+    const res = stepFootstepTracker(
+      stopped,
+      { speed: 0, distanceMoved: 0, dt: 0.05, crouching: false, sprinting: false, surface: 'tile' },
+      rng,
+    );
+    stopped = res.nextState;
+    assert.equal(res.triggered, null);
+  }
+  assert.ok(stopped.distanceAccum < 0.6, 'partial stride should decay while stopped');
 });

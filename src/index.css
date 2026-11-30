@@ -42,10 +42,6 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.safe-pb {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-}
-
 /* Precision architectural surface shading (compositor-safe, zero backdrop-filter over WebGL) */
 .studio-panel {
   background: linear-gradient(180deg, rgba(19, 22, 26, 0.96) 0%, rgba(12, 14, 17, 0.97) 100%);

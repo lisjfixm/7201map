@@ -305,7 +305,7 @@ export const ZONES: ZoneSpec[] = [
     floorLabel: '全層藍圖',
     name: '建圖平面圖（六層垂直剖面）',
     role: '全棟六層拓撲總覽與接口方向基準圖，點擊各區色塊可直接進入 3D 場景。',
-    dimensions: 'B0–B5 + 五週目鏡廊（共 33 區）',
+    dimensions: 'B0–B5 + 五週目鏡廊（共 37 區）',
     fogDensity: 0.0,
     accentColor: '#ff3b30',
     exceptionLight: '藍圖明度分級（B5 與 Z21 最深）',
@@ -1529,7 +1529,7 @@ export const ZONES: ZoneSpec[] = [
   },
 ];
 
-// Hydrate complete English Prompt Bundle v2.0 + Z22–Z32 onto all 12 material cards and 33 zones
+// Hydrate complete English Prompt Bundle v2.0 + Z22–Z32 onto all 12 material cards and 37 zones
 MATERIAL_CARDS.forEach((card) => {
   card.promptEn = MATERIAL_PROMPTS_EN[card.id];
 });

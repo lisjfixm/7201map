@@ -76,7 +76,7 @@ export const ZoneMinimapOverlay: React.FC<ZoneMinimapOverlayProps> = ({
             {snapshot.zoneName}
           </span>
         </div>
-        <span className="text-[10px] text-[#7e8792] whitespace-nowrap shrink-0">
+        <span className="text-[10px] text-[#8a939e] whitespace-nowrap shrink-0">
           測試
         </span>
       </div>

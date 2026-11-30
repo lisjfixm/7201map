@@ -387,6 +387,31 @@ export function buildConnectedRoomDoorways(
     }
   });
 
+  // Assign explicit occluders to their nearest aligned portal so a shared backing box only
+  // drives the door it belongs to (F-23); an occluder is never matched to two doors.
+  const explicitOccluderOwner = new Map<THREE.Mesh, string>();
+  for (const occ of candidateOccluders) {
+    if (!occ.explicit) continue;
+    let bestSpecId: string | null = null;
+    let bestScore = Infinity;
+    for (const spec of portalSpecs) {
+      const dx = occ.center.x - spec.wallPosition[0];
+      const dz = occ.center.z - spec.wallPosition[2];
+      const dist = Math.hypot(dx, dz);
+      if (dist >= 3.5) continue;
+      // Occluder should sit along the portal's wall-normal axis; reject grossly diagonal offsets
+      const nDot = Math.abs(spec.normal[0] * dx + spec.normal[2] * dz);
+      const tDot = Math.abs(spec.normal[2] * dx - spec.normal[0] * dz);
+      if (tDot > 1.2 && nDot < 0.3) continue;
+      const score = dist + tDot * 0.5;
+      if (score < bestScore) {
+        bestScore = score;
+        bestSpecId = spec.id;
+      }
+    }
+    if (bestSpecId) explicitOccluderOwner.set(occ.mesh, bestSpecId);
+  }
+
   // 5) Bind or spawn real hinged/sliding/double-leaf doors + raycastable hit volumes for every portal
   const builtPortals: DoorPortalTarget[] = [];
 
@@ -438,12 +463,13 @@ export function buildConnectedRoomDoorways(
     const occluderMeshes: THREE.Object3D[] = [];
     for (const occ of candidateOccluders) {
       if (occ.explicit) {
-        // Explicit occluders (e.g. Z12 far corridor wall, Z19 archGlow) match if on the portal's side/axis
+        // Explicit occluders (e.g. Z12 far corridor wall, Z19 archGlow) match only their owned,
+        // nearest aligned portal within the 3.5m range.
         const distXZ = Math.hypot(
           occ.center.x - spec.wallPosition[0],
           occ.center.z - spec.wallPosition[2],
         );
-        if (distXZ < 3.5) {
+        if (explicitOccluderOwner.get(occ.mesh) === spec.id && distXZ < 3.5) {
           occluderMeshes.push(occ.mesh);
         }
         continue;

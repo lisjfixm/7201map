@@ -259,7 +259,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
 
                 {/* Interactive Nodes */}
                 <div className="pt-1 space-y-2">
-                  <div className="text-[11px] text-[#7e8792]">
+                  <div className="text-[11px] text-[#8a939e]">
                     可直接點擊 3D 場景內物件，或於此操作互動節點
                   </div>
                   <div className="space-y-1.5">
@@ -384,7 +384,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
                       </div>
                       <span
                         className={`text-[11px] shrink-0 flex items-center gap-1 ${
-                          solved ? 'text-[#8bc9b5]' : 'text-[#7e8792]'
+                          solved ? 'text-[#8bc9b5]' : 'text-[#8a939e]'
                         }`}
                       >
                         {solved && <IconCheck className="w-3.5 h-3.5" />}
@@ -413,7 +413,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
                     </div>
                     <span
                       className={`text-[11px] shrink-0 ${
-                        card.active ? 'text-[#8bc9b5]' : 'text-[#7e8792]'
+                        card.active ? 'text-[#8bc9b5]' : 'text-[#8a939e]'
                       }`}
                     >
                       {card.active ? '已生效' : '待強化'}
@@ -468,7 +468,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
                     </p>
                   ) : (
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-[11px] text-[#6f7680]">尚未拾取（可於現場點擊 3D 檔案）</span>
+                      <span className="text-[11px] text-[#8a939e]">尚未拾取（可於現場點擊 3D 檔案）</span>
                       <button
                         type="button"
                         onClick={() => onCollectClue(doc.id)}

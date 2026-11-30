@@ -660,9 +660,22 @@ export default function App() {
 
   const handleZonePromoted = useCallback(
     (newZoneId: ZoneId, zoneName: string) => {
+      // Reuse the existing doorway curtain for a minimal post-swap blackout:
+      // the engine has already built the new zone before this callback fires,
+      // so the mask hides the freshly revealed frame, then fades out.
+      if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
+      if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
+
+      setDoorTransitionFade(true);
+      setCrosshairTarget(null);
       setZoneId(newZoneId);
       setActiveSubArea(null);
       if (newZoneId !== 'Z07') setE1CountdownSec(null);
+
+      doorFadeTimerRef.current = window.setTimeout(() => {
+        setDoorTransitionFade(false);
+        doorFadeTimerRef.current = null;
+      }, 180);
       showToast(`已步入 ${newZoneId} ${zoneName}`, 'info');
     },
     [showToast],

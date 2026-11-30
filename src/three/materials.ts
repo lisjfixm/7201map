@@ -628,6 +628,8 @@ export interface LabMaterialLibrary {
   contactShadowTex: THREE.CanvasTexture;
   mistPuffTex: THREE.CanvasTexture;
   dustMoteTex: THREE.CanvasTexture;
+  /** Shared fixed-opacity floor scuff/stain decal material (F-18). */
+  scuffDecalMat: THREE.MeshBasicMaterial;
   textures: THREE.Texture[];
   materials: THREE.Material[];
   applyQualityProfile: (profile: QualityProfile) => void;
@@ -2455,6 +2457,16 @@ export function createLabMaterialLibrary(
     contactShadowTex,
     mistPuffTex,
     dustMoteTex,
+    scuffDecalMat: trackMat(
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    ),
     textures,
     materials,
     applyQualityProfile: (profile: QualityProfile) => {
