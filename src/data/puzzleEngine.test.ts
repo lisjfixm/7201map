@@ -2,14 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   STORAGE_KEY,
+  chainPrerequisitesMet,
   collectClueDocument,
   createInitialSaveState,
   getMainlineEnhancementState,
   interactWithPuzzleNode,
   loadSaveStateFromStorage,
   persistSaveState,
+  type LabSaveState,
 } from './puzzleEngine.ts';
 import { PUZZLE_DEFINITIONS, PUZZLE_ORDER, type PuzzleId } from './puzzleData.ts';
+
+function collectMany(state: LabSaveState, clueIds: string[]): LabSaveState {
+  return clueIds.reduce<LabSaveState>(
+    (acc, clueId) => collectClueDocument(acc, clueId).nextState,
+    state,
+  );
+}
 
 test('Z22 boiler valve puzzle enforces red -> yellow -> green order and resets on wrong order', () => {
   let state = createInitialSaveState();
@@ -76,7 +85,11 @@ test('Z27 lever gear puzzle boosts E4 hydraulic gate charge (3s -> 2s) and stagg
 });
 
 test('Z07 E1 keypad respects loop-level order lock (Loop 3+) and 20s timer (Loop 4+)', () => {
-  const init = createInitialSaveState();
+  const init = collectMany(createInitialSaveState(), [
+    'DOC-08-NOTE',
+    'DOC-09-TAPE',
+    'DOC-23-DOSSIER',
+  ]);
 
   // Loop 1 permits entering seg2 before seg1
   const l1 = interactWithPuzzleNode(init, 'Z07_E1', 'Z07-keypad-seg2', 1);
@@ -92,11 +105,14 @@ test('Z07 E1 keypad respects loop-level order lock (Loop 3+) and 20s timer (Loop
 });
 
 test('Z29 four-sense statues unlock true ending door and clue collection is idempotent', () => {
-  let state = createInitialSaveState();
+  let state = collectMany(createInitialSaveState(), [
+    'DOC-28-MANUSCRIPT',
+    'DOC-20-LASTWORDS',
+  ]);
   const docRes = collectClueDocument(state, 'DOC-08-NOTE');
   assert.equal(docRes.outcome, 'clue_collected');
   const dupRes = collectClueDocument(docRes.nextState, 'DOC-08-NOTE');
-  assert.equal(dupRes.nextState.filesCollected.length, 1);
+  assert.equal(dupRes.nextState.filesCollected.length, 3);
 
   state = dupRes.nextState;
   for (const nodeId of ['Z29-statue-ear', 'Z29-statue-eye', 'Z29-statue-nose', 'Z29-statue-mouth']) {
@@ -141,7 +157,7 @@ test('Z25 cage ventilation follows censer -> fogger -> rack latch', () => {
 });
 
 test('Z28 badge panel follows left -> mid -> right and auto-grants the manuscript', () => {
-  let state = createInitialSaveState();
+  let state = collectMany(createInitialSaveState(), ['DOC-04-PASS']);
   let solved: ReturnType<typeof interactWithPuzzleNode> | undefined;
 
   for (const nodeId of ['Z28-badge-left', 'Z28-badge-mid', 'Z28-badge-right']) {
@@ -159,8 +175,11 @@ test('rewardGrantMap covers the three room-specific reward documents', () => {
     Z24: 'DOC-24-CABLE',
     Z28: 'DOC-28-MANUSCRIPT',
   };
+  const prerequisites: Partial<Record<PuzzleId, string[]>> = {
+    Z28: ['DOC-04-PASS'],
+  };
   for (const [puzzleId, clueId] of Object.entries(expected) as Array<[PuzzleId, string]>) {
-    let state = createInitialSaveState();
+    let state = collectMany(createInitialSaveState(), prerequisites[puzzleId] ?? []);
     const def = PUZZLE_DEFINITIONS[puzzleId];
     let last: ReturnType<typeof interactWithPuzzleNode> | undefined;
     for (const nodeId of def.expectedSequence) {
@@ -276,4 +295,44 @@ test('persistSaveState then loadSaveStateFromStorage round-trips a valid save', 
   assert.deepEqual(restored.heardMonologues, ['mono_02_corridor_z02']);
   assert.equal(restored.gameLang, 'en');
   restoreWindow();
+});
+
+test('gated puzzle returns locked without prerequisite clues and leaves state unchanged', () => {
+  const state = createInitialSaveState();
+  assert.equal(chainPrerequisitesMet(state, 'Z28'), false);
+
+  const before = JSON.stringify(state);
+  const res = interactWithPuzzleNode(state, 'Z28', 'Z28-badge-left', 1);
+  assert.equal(res.outcome, 'locked');
+  assert.equal(JSON.stringify(res.nextState), before, 'locked must not mutate state');
+  assert.match(res.message, /封鎖通報/);
+
+  // No prerequisite clue means the E1 keypad also stays locked.
+  const e1 = interactWithPuzzleNode(state, 'Z07_E1', 'Z07-keypad-seg1', 1);
+  assert.equal(e1.outcome, 'locked');
+});
+
+test('collecting the prerequisite clue unlocks the gated puzzle', () => {
+  let state = createInitialSaveState();
+  assert.equal(chainPrerequisitesMet(state, 'Z28'), false);
+
+  state = collectClueDocument(state, 'DOC-04-PASS').nextState;
+  assert.equal(chainPrerequisitesMet(state, 'Z28'), true);
+
+  const first = interactWithPuzzleNode(state, 'Z28', 'Z28-badge-left', 1);
+  assert.notEqual(first.outcome, 'locked');
+  assert.equal(first.outcome, 'step');
+});
+
+test('already-solved precedence holds even on a gated puzzle', () => {
+  let state = collectMany(createInitialSaveState(), ['DOC-04-PASS']);
+  for (const nodeId of ['Z28-badge-left', 'Z28-badge-mid', 'Z28-badge-right']) {
+    state = interactWithPuzzleNode(state, 'Z28', nodeId, 1).nextState;
+  }
+  assert.ok(state.puzzlesSolved.includes('Z28'));
+
+  const before = JSON.stringify(state);
+  const again = interactWithPuzzleNode(state, 'Z28', 'Z28-badge-left', 1);
+  assert.equal(again.outcome, 'already_solved');
+  assert.equal(JSON.stringify(again.nextState), before);
 });

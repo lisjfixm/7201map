@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { CrosshairTargetInfo } from '../three/SceneEngine';
+import type { TouchHandedness } from '../data/settings';
 import type {
   MinimapPlayerPose,
   ZoneMinimapSnapshot,
 } from '../three/minimapModel';
 import {
   IconCrouch,
+  IconDocument,
   IconExit,
   IconFlashlight,
   IconKey,
@@ -32,23 +34,26 @@ interface FirstPersonHudProps {
   onToggleCrouch: () => void;
   onToggleSprint: () => void;
   onOpenPuzzles: () => void;
+  onOpenSave: () => void;
   onInteract: () => void;
   onVirtualMove: (forward: number, right: number, autoSprint: boolean) => void;
   onExitPlayMode: () => void;
+  touchHandedness: TouchHandedness;
 }
 
 const JOYSTICK_MAX_RADIUS = 38;
 const SPRINT_THRESHOLD = 0.82;
 
-function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean } {
+function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean; isPortrait: boolean } {
   const detect = () => {
-    if (typeof window === 'undefined') return { isTouchHud: false, isCompactLandscape: false };
+    if (typeof window === 'undefined') return { isTouchHud: false, isCompactLandscape: false, isPortrait: false };
     // Coarse pointer is the primary signal; a very short viewport is only a fallback.
     // Narrow width alone must not turn a desktop narrow window into the touch HUD.
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const isTouch = coarse || window.innerHeight <= 540;
     const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 540;
-    return { isTouchHud: isTouch, isCompactLandscape: isLandscape };
+    const isPortrait = window.innerWidth < window.innerHeight;
+    return { isTouchHud: isTouch, isCompactLandscape: isLandscape, isPortrait };
   };
 
   const [layout, setLayout] = useState(detect);
@@ -57,7 +62,9 @@ function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean
     const update = () => {
       const next = detect();
       setLayout((prev) =>
-        prev.isTouchHud === next.isTouchHud && prev.isCompactLandscape === next.isCompactLandscape
+        prev.isTouchHud === next.isTouchHud &&
+        prev.isCompactLandscape === next.isCompactLandscape &&
+        prev.isPortrait === next.isPortrait
           ? prev
           : next,
       );
@@ -92,11 +99,15 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
   onToggleCrouch,
   onToggleSprint,
   onOpenPuzzles,
+  onOpenSave,
   onInteract,
   onVirtualMove,
   onExitPlayMode,
+  touchHandedness,
 }) => {
-  const { isTouchHud, isCompactLandscape } = useTouchHudLayout();
+  const { isTouchHud, isCompactLandscape, isPortrait } = useTouchHudLayout();
+  // Left-handed players get the action cluster on the left and the joystick on the right.
+  const flipped = touchHandedness === 'left';
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
   const activePointerId = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -236,6 +247,18 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
         {isTouchHud && (
           <button
             type="button"
+            onClick={onOpenSave}
+            title="存檔槽與解謎進度"
+            className="studio-dock-surface flex items-center gap-1.5 min-h-[40px] px-3 rounded-md border border-white/[0.1] text-xs text-[#eef0f2] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+          >
+            <IconDocument className="w-3.5 h-3.5 text-[#7cc4ab] shrink-0" />
+            <span>存檔</span>
+          </button>
+        )}
+
+        {isTouchHud && (
+          <button
+            type="button"
             onClick={onOpenPuzzles}
             title="解謎與線索卷宗"
             className="studio-dock-surface flex items-center gap-1.5 min-h-[40px] px-3 rounded-md border border-white/[0.1] text-xs text-[#eef0f2] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
@@ -319,6 +342,16 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
           </button>
         )}
       </div>
+
+      {/* Portrait orientation hint (coarse touch devices only) */}
+      {isTouchHud && isPortrait && (
+        <div
+          className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-10 studio-panel border border-white/[0.1] rounded-md px-3 py-1.5 text-[11px] text-[#aeb4bc] whitespace-nowrap animate-panel-reveal"
+          role="status"
+        >
+          建議旋轉為橫向握持，以完整視野探索
+        </div>
+      )}
 
       {/* Desktop Bottom-Left Unboxed Whisper-Quiet Control Legend over Subtle Scrim */}
       {!isTouchHud && (
@@ -404,9 +437,9 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             left: 'max(1rem, env(safe-area-inset-left))',
             right: 'max(1rem, env(safe-area-inset-right))',
           }}
-          className="fixed flex items-end justify-between"
+          className="fixed flex flex-row items-end justify-between"
         >
-          {/* Left Virtual Analog Gimbal with Outer-Ring Auto-Sprint Detent */}
+          {/* Virtual Analog Gimbal with Outer-Ring Auto-Sprint Detent (side follows handedness) */}
           <div
             ref={joyBaseRef}
             data-testid="mobile-virtual-joystick"
@@ -415,6 +448,8 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             onPointerUp={handleJoyPointerUp}
             onPointerCancel={handleJoyPointerUp}
             className={`pointer-events-auto relative rounded-full border touch-none flex items-center justify-center transition-colors shadow-2xl ${
+              flipped ? 'order-2' : 'order-1'
+            } ${
               isCompactLandscape ? 'w-24 h-24' : 'w-28 h-28'
             } ${
               joySprinting
@@ -441,8 +476,8 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             />
           </div>
 
-          {/* Right Thumb Ergonomic Action Cluster (All >=44x44px hitboxes) */}
-          <div className="flex flex-col items-end gap-2">
+          {/* Thumb Ergonomic Action Cluster (All >=44x44px hitboxes) */}
+          <div className={`flex flex-col gap-2 ${flipped ? 'order-1 items-start' : 'order-2 items-end'}`}>
             {showTestMinimap && minimapOpen && minimapSnapshot && (
               <ZoneMinimapOverlay
                 snapshot={minimapSnapshot}

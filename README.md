@@ -1,23 +1,6 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# 第7201面・迴廊實驗室
 
-# Run and deploy your AI Studio app
-
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/6766beb6-0611-4db1-94be-ab65fed52cbf
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+低模恐怖風格第一人稱探索工作台：37 區設施（Z00 平面圖與 Z01–Z43 等區域）、程序化材質卡、分級擴版取景，以及第一人稱沉浸遊玩模式。React + Three.js 靜態建構，可部署至 GitHub Pages。
 
 ## 線上把玩
 
@@ -25,10 +8,37 @@ View your app in AI Studio: https://ai.studio/apps/6766beb6-0611-4db1-94be-ab65f
 
 部署方式：`gh-pages` 分支存放 `vite build` 產出的靜態檔，Pages 從該分支根目錄發布。本地 build 用 `VITE_BASE=/7201map/` 產生子路徑基底；未設此變數時本機 dev 預設根路徑。
 
+## 操作方式
+
+### 鍵盤滑鼠（工作室檢視 / 第一人稱）
+
+- `WASD` 移動；滑鼠拖曳或點擊鎖定環視；`Shift` 奔跑；`C` 蹲伏；`F` 手電筒；`E` 互動與開門；`P` 卷宗；`M` 小地圖（測試功能）；`H` 收合控制台。
+- 工作室檢視：數字 `1 / 2 / 3` 切換主景 / 連接點 / 特寫；`[` `]` 上一區 / 下一區；`0` 回到 Z00 平面圖；`Esc` 關閉開啟中的面板。
+
+### 觸控（手機 / 平板）
+
+- 虛擬搖桿移動，旁側按鈕為互動、奔跑、蹲伏、燈光；可在「設定」面板切換左右手配置翻轉搖桿與按鈕位置。
+- 視角靈敏度（滑鼠 / 觸控）、BGM 與音效音量、字幕開關、頭部晃動皆可於設定面板調整，變更即時套用並自動儲存。
+
+## 開發
+
+- 安裝依賴：`npm install`
+- 本機開發：`npm run dev`
+- 生產建構：`VITE_BASE=/7201map/ npm run build`
+- 驗證：`npx tsc --noEmit`、`npx tsx --test "src/**/*.test.ts"`、`VITE_BASE=/7201map/ npx vite build`
+
 ## vdb 版本說明（豆包階段）
 
-- **vdb 0.6**：第二輪自主檢修與擴充——前端：走路跨區 `onZonePromoted` 複用門洞簾做最小黑場淡入淡出、啟用 React StrictMode（dispose 路徑已對稱驗證）、次要灰階對比提升、卷宗/材質模態後置點擊關閉、HUD 補 P 卷宗快捷鍵圖例、移除零引用死碼；執行期：檔案櫃開關時只局部更新小地圖 footprint（不再全場 traverse）、跨門遮光板歸屬最近且法線貼合的單一門洞、地面划痕貼圖材質改共用回收；資料/測試：補 Z23/Z25/Z28 謎題流程、獎勵冊自給、冪等與損毀存檔容錯、BGM 主題分區與狀態覆蓋解析等測試（53 → 75 項全綠），對齊過時區數文案。
+- **vdb 0.7**：第三輪自主檢修與擴充——資料/存檔：集中設定層（畫質、BGM/音效音量、字幕、滑鼠/觸控靈敏度、頭部晃動、左右手），逐欄校驗並持久化；多存檔槽（載入/覆蓋/新增/刪除），舊 `lab7201_save_v3` 單向冪等遷入槽 0；謎題先決線索鏈（Z28←通行證、Z29←手稿+遺言、E1←便箋+磁帶+卷宗），先決未滿足回鎖定狀態且不變更進度。執行期：跨區前置 `onZonePromoting` 黑場簾、換區後 `onZonePromoted` 淡出；控制器抽出純函式視角增量、頭晃動開關與獨立滑鼠/觸控靈敏度；SFX 主增益；材質接觸陰影按透明度分桶共用；補六件低模靜態陳設（懷錶、鑰匙串、筆記本、鋼筆、打火機、手電筒）與牆裂紋、冷光溢光、凝結水滴等分區氣氛細節，受畫質分級節制。前端：設定面板與存檔進度面板（謎題/線索/獨白進度、E1–E5 強化狀態與真結局旗標）；ControlDock 與 HUD 補設定/存檔入口、觸控左右手翻轉、橫屏握持提示；SceneEngine 按需動態 import，three 與 react vendor 獨立分包以縮短手機首屏。
+- **vdb 0.6**：第二輪自主檢修與擴充——前端：走路跨區 `onZonePromoted` 複用門洞簾做最小黑場淡入淡出、啟用 React StrictMode（dispose 路徑已對稱驗證）、次要灰階對比提升、卷宗/材質模態後置點擊關閉、HUD 補 P 卷宗快捷鍵圖例、移除零引用死碼；執行期：檔案櫃開關時只局部更新小地圖 footprint（不再全場 traverse）、跨門遮光板歸屬最近且法線貼合的單一門洞、地面划痕貼圖材質改共用回收；資料/測試：補 Z23/Z25/Z28 謎題流程、獎勵冊自給、冪等與損毀存檔容錯、BGM 主題分區與狀態覆蓋解析等測試，對齊過時區數文案。
 - **vdb 0.5**：全模組 bug 排查與體驗優化——修復卡鍵（切窗/失焦殘留按鍵）、跨門眼高懸空/下沉、積水法線貼圖雙寫抖動、退出模式後 E1 倒數與門洞過場計時器殘留、BGM 快速切換誤停床曲、卡帶 ended 閉包與計時器洩漏；移動加速度/摩擦平滑、輸入幅度口徑統一；補 12 份卷宗英文摘要、Z32 寬深規格對齊、存檔損毀容錯、對話框焦點管理與鍵盤無障礙支援、重置存檔兩段確認、小地圖載入占位、popover 外部點擊關閉等 UI 打磨。
 - **vdb 0.3**：四間恐怖設施新房落地——Z35 磁帶存放庫、Z38 監視器機房、Z40 標本處理室、Z43 單向玻璃觀察廊；補上對應 BGM 主題對照、雙語內白台詞與路線順序；修復 GLB 匯出 DataTexture 失敗；補齊 Z30 值班表/天花風扇、Z32 地面毛巾牙刷/鏽痕/排氣柵/霧面門板/閃爍燈管。
-- **已知待補**：07_eye_zone 迴圈接縫偏短；除死亡/真結局外其餘結局短音未補；解謎房專用氣氛音仍落預設探索主題；鼻區 B/C 候選音檔未定案；醒來 TTS 維持純字幕；跨區前置換勾子需引擎端暴露 `onZonePromoting` 介面才能做前後各一幀黑場；門軸 clearance 待實機驗證；其餘道具透明度分桶共用材質與 studio 自由漫遊邊界留作設計取捨。
-- 驗證：`npx tsc --noEmit`、`npx tsx --test "src/**/*.test.ts"`、`npx vite build`。
+
+## 已知待辦
+
+- 07_eye_zone 迴圈接縫偏短；
+- 除死亡 / 真結局外其餘結局短音未補；
+- 解謎房專用氣氛音仍落預設探索主題；鼻區 B/C 候選音檔未定案；
+- 醒來 TTS 維持純字幕；
+- 門軸 clearance 待實機驗證；
+- 其餘道具透明度分桶共用材質與 studio 自由漫遊邊界留作設計取捨。

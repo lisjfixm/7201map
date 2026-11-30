@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ZONE_MAP } from '../data/laboratoryData';
 import {
+  BASE_LOOK_SENSITIVITY,
   CROUCH_EYE_HEIGHT,
   MAX_PITCH,
   STANDING_EYE_HEIGHT,
+  applyLookDelta,
   computeDoorPortalSpecs,
   computeRoomWalkBounds,
   computeYawPitchFromLook,
@@ -199,4 +201,68 @@ test('sprint walks faster than normal walk, which walks faster than crouch, for 
 
   assert.ok(crouchDist < walkDist, 'crouch slower than walk');
   assert.ok(walkDist < sprintDist, 'walk slower than sprint');
+});
+
+test('applyLookDelta scales yaw/pitch linearly with sensitivity and clamps pitch to MAX_PITCH', () => {
+  const r05 = applyLookDelta(0, 0, 100, -100, BASE_LOOK_SENSITIVITY * 0.5);
+  const r10 = applyLookDelta(0, 0, 100, -100, BASE_LOOK_SENSITIVITY * 1);
+  const r20 = applyLookDelta(0, 0, 100, -100, BASE_LOOK_SENSITIVITY * 2);
+
+  assert.ok(Math.abs(r10.yaw - 2 * r05.yaw) < 1e-9);
+  assert.ok(Math.abs(r20.yaw - 2 * r10.yaw) < 1e-9);
+  assert.ok(Math.abs(r10.pitch - 2 * r05.pitch) < 1e-9);
+
+  const up = applyLookDelta(0, 0, 0, -100, BASE_LOOK_SENSITIVITY);
+  assert.ok(up.pitch <= MAX_PITCH + 1e-9);
+  const down = applyLookDelta(0, 0, 0, 100, BASE_LOOK_SENSITIVITY);
+  assert.ok(down.pitch >= -MAX_PITCH - 1e-9);
+});
+
+test('headBob disabled holds bob offsets at zero while walking and preserves phase', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+  let state = makeInitialState({ bobPhase: 1.2 });
+  for (let i = 0; i < 20; i++) {
+    state = stepFirstPersonMotion(
+      state,
+      { forward: 1, right: 0, sprint: false, crouch: false, headBob: false },
+      bounds,
+      0.05,
+    ).nextState;
+  }
+  assert.equal(state.bobOffsetY, 0);
+  assert.equal(state.bobOffsetX, 0);
+  assert.equal(state.bobPhase, 1.2, 'phase retained when head-bob is off');
+});
+
+test('headBob enabled produces non-zero bob offsets during walking', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+  let state = makeInitialState();
+  for (let i = 0; i < 12; i++) {
+    state = stepFirstPersonMotion(
+      state,
+      { forward: 1, right: 0, sprint: false, crouch: false, headBob: true },
+      bounds,
+      0.05,
+    ).nextState;
+  }
+  assert.ok(state.bobOffsetY !== 0 || state.bobOffsetX !== 0, 'walking head-bob should apply offset');
+});
+
+test('zero input yields zero speed and over-diagonal input stays within walk speed', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+  const idle = stepFirstPersonMotion(
+    makeInitialState(),
+    { forward: 0, right: 0, sprint: false, crouch: false },
+    bounds,
+    0.05,
+  );
+  assert.ok(idle.speed < 1e-6, 'no input should carry no speed');
+
+  const diag = stepFirstPersonMotion(
+    makeInitialState(),
+    { forward: 1, right: 1, sprint: false, crouch: false },
+    bounds,
+    0.05,
+  );
+  assert.ok(diag.speed <= 2.45 + 0.25, 'diagonal input must not exceed walk speed materially');
 });

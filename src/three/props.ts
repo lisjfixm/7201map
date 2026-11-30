@@ -20,14 +20,7 @@ export function addContactShadow(
   d: number,
   opacity = 0.48,
 ) {
-  const mat = new THREE.MeshBasicMaterial({
-    map: mats.contactShadowTex,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  });
+  const mat = mats.getContactShadowMat(opacity);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.008;
@@ -543,6 +536,163 @@ export function createNightstandWithLamp(mats: LabMaterialLibrary): THREE.Group 
   g.add(base, stem, shade, bulb);
 
   addContactShadow(g, mats, 0.65, 0.65, 0.5);
+  return g;
+}
+
+/**
+ * 1) Old brass pocket watch: Ø0.05m, 0.018m thick, flat on a tabletop.
+ * Static display only — no raycast/backpack wiring, no readable text.
+ */
+export function createPocketWatch(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const caseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.018, 16), mats.brassMetal);
+  caseBody.position.y = 0.009;
+  caseBody.castShadow = true;
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.002, 16), mats.fabricPale);
+  face.position.y = 0.019;
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.007, 8), mats.brassMetal);
+  crown.rotation.z = Math.PI / 2;
+  crown.position.set(0.027, 0.011, 0);
+  // Coiled chain resting beside the case
+  const chainLoop = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0018, 8, 18), mats.brassMetal);
+  chainLoop.rotation.x = -Math.PI / 2;
+  chainLoop.position.set(0.046, 0.003, 0.012);
+  const chainLoopB = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0016, 8, 16), mats.brassMetal);
+  chainLoopB.rotation.x = -Math.PI / 2;
+  chainLoopB.position.set(0.03, 0.003, 0.026);
+  g.add(caseBody, face, crown, chainLoop, chainLoopB);
+  addContactShadow(g, mats, 0.1, 0.1, 0.42);
+  return g;
+}
+
+/**
+ * 2) Rusted key ring: 3 brass keys 0.06–0.09m long fanned on a rusted ring.
+ * Static display only.
+ */
+export function createKeyRing(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.003, 8, 20), mats.rustedMetal);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.004;
+  g.add(ring);
+
+  const lengths = [0.06, 0.075, 0.09];
+  const angles = [-0.5, 0.12, 0.62];
+  lengths.forEach((len, i) => {
+    const key = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.TorusGeometry(0.007, 0.002, 8, 12), mats.brassMetal);
+    head.position.y = 0.003;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.003, len), mats.brassMetal);
+    shaft.position.set(0, 0.003, 0.007 + len / 2);
+    const toothA = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.003, 0.008), mats.brassMetal);
+    toothA.position.set(0.006, 0.003, 0.007 + len - 0.01);
+    const toothB = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.003, 0.006), mats.brassMetal);
+    toothB.position.set(0.006, 0.003, 0.007 + len - 0.001);
+    key.add(head, shaft, toothA, toothB);
+    key.rotation.y = angles[i];
+    key.position.set(0.012, 0, -0.006);
+    g.add(key);
+  });
+
+  addContactShadow(g, mats, 0.13, 0.13, 0.42);
+  return g;
+}
+
+/**
+ * 3) Leather-bound notebook: 0.14 × 0.10 × 0.03m, closed flat on a surface.
+ * Static display only.
+ */
+export function createNotebook(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const cover = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.028, 0.1), mats.leatherOld);
+  cover.position.y = 0.014;
+  cover.castShadow = true;
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.018, 0.092), mats.paper);
+  pages.position.set(0.003, 0.014, 0);
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 0.1), mats.leatherOld);
+  spine.position.set(-0.064, 0.015, 0);
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.1), mats.leatherOld);
+  strap.position.set(0.03, 0.016, 0);
+  g.add(cover, pages, spine, strap);
+  addContactShadow(g, mats, 0.17, 0.13, 0.44);
+  return g;
+}
+
+/**
+ * 4) Old fountain pen: 0.13m long, laid diagonally on a tabletop.
+ * Static display only.
+ */
+export function createFountainPen(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.1, 10), mats.darkMetal);
+  body.rotation.z = Math.PI / 2;
+  body.position.x = 0.005;
+  body.castShadow = true;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 10), mats.darkMetal);
+  cap.rotation.z = Math.PI / 2;
+  cap.position.x = -0.045;
+  const nib = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.02, 8), mats.brassMetal);
+  nib.rotation.z = -Math.PI / 2;
+  nib.position.x = 0.06;
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.004, 10), mats.brassMetal);
+  ring.rotation.z = Math.PI / 2;
+  ring.position.x = -0.028;
+  const clip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.002, 0.004), mats.brassMetal);
+  clip.position.set(-0.045, 0.009, 0.006);
+  g.add(body, cap, nib, ring, clip);
+  addContactShadow(g, mats, 0.16, 0.05, 0.4);
+  return g;
+}
+
+/**
+ * 5) Vintage brass lighter: 0.03 × 0.015 × 0.055m, flat on a surface.
+ * Static display only.
+ */
+export function createLighter(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.055, 0.015), mats.brassMetal);
+  body.position.y = 0.0275;
+  body.castShadow = true;
+  const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.02, 10), mats.rustedMetal);
+  roller.rotation.z = Math.PI / 2;
+  roller.position.set(0, 0.056, 0);
+  const lidSeam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.003, 0.016), mats.rustedMetal);
+  lidSeam.position.y = 0.038;
+  const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.004, 8), mats.rustedMetal);
+  rivet.rotation.x = Math.PI / 2;
+  rivet.position.set(0.011, 0.028, 0.009);
+  g.add(body, roller, lidSeam, rivet);
+  addContactShadow(g, mats, 0.06, 0.045, 0.42);
+  return g;
+}
+
+/**
+ * 6) Old metal flashlight: 0.16m long, barrel Ø0.032m, laid diagonally on a surface.
+ * Static display only.
+ */
+export function createFlashlightProp(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.13, 12), mats.frostStainless);
+  body.rotation.z = Math.PI / 2;
+  body.position.x = -0.01;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.016, 0.03, 12), mats.darkMetal);
+  head.rotation.z = Math.PI / 2;
+  head.position.x = 0.06;
+  const tailCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.015, 12), mats.darkMetal);
+  tailCap.rotation.z = Math.PI / 2;
+  tailCap.position.x = -0.075;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.017, 12), mats.glassJar);
+  lens.rotation.y = Math.PI / 2;
+  lens.position.x = 0.076;
+  for (const rx of [-0.035, 0.015]) {
+    const grip = new THREE.Mesh(new THREE.TorusGeometry(0.0165, 0.0016, 8, 14), mats.frostStainless);
+    grip.rotation.y = Math.PI / 2;
+    grip.position.x = rx;
+    g.add(grip);
+  }
+  g.add(body, head, tailCap, lens);
+  addContactShadow(g, mats, 0.18, 0.06, 0.42);
   return g;
 }
 

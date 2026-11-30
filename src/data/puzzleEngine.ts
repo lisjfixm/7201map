@@ -21,7 +21,7 @@ export interface LabSaveState {
 
 export interface PuzzleInteractionResult {
   nextState: LabSaveState;
-  outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected';
+  outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected' | 'locked';
   message: string;
   soundCue: SoundCueType;
   anim: PuzzleAnimType;
@@ -72,45 +72,54 @@ export function createInitialSaveState(): LabSaveState {
   };
 }
 
+/**
+ * Validate a parsed save-state object and normalize it to a well-formed
+ * `LabSaveState`. Unknown keys are dropped; malformed entries are filtered.
+ * Used both by the legacy single-slot loader and the multi-slot store.
+ */
+export function normalizeSaveState(parsed: unknown): LabSaveState {
+  const source = (parsed ?? {}) as Partial<LabSaveState>;
+
+  // C1: validate each solved puzzle against the definition key set.
+  const validPuzzleIds = new Set<PuzzleId>(Object.keys(PUZZLE_DEFINITIONS) as PuzzleId[]);
+  const puzzlesSolved = Array.isArray(source.puzzlesSolved)
+    ? source.puzzlesSolved.filter((id): id is PuzzleId => validPuzzleIds.has(id))
+    : [];
+
+  // C1: keep only array-valued step progress; drop malformed entries.
+  const rawProgress = source.puzzleStepProgress;
+  const puzzleStepProgress: LabSaveState['puzzleStepProgress'] = {};
+  if (rawProgress && typeof rawProgress === 'object') {
+    for (const [key, value] of Object.entries(rawProgress)) {
+      if (validPuzzleIds.has(key as PuzzleId) && Array.isArray(value)) {
+        puzzleStepProgress[key as PuzzleId] = value.filter((entry): entry is string => typeof entry === 'string');
+      }
+    }
+  }
+
+  const filesCollected = Array.isArray(source.filesCollected)
+    ? source.filesCollected.filter((id): id is string => typeof id === 'string')
+    : [];
+  const heardMonologues = Array.isArray(source.heardMonologues)
+    ? source.heardMonologues.filter((id): id is string => typeof id === 'string')
+    : [];
+
+  return {
+    filesCollected,
+    puzzlesSolved,
+    puzzleStepProgress,
+    e5BackupCable: Boolean(source.e5BackupCable),
+    gameLang: source.gameLang === 'en' ? 'en' : 'cn',
+    heardMonologues,
+  };
+}
+
 export function loadSaveStateFromStorage(): LabSaveState {
   if (typeof window === 'undefined') return createInitialSaveState();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialSaveState();
-    const parsed = JSON.parse(raw) as Partial<LabSaveState>;
-
-    // C1: validate each solved puzzle against the definition key set.
-    const validPuzzleIds = new Set<PuzzleId>(Object.keys(PUZZLE_DEFINITIONS) as PuzzleId[]);
-    const puzzlesSolved = Array.isArray(parsed.puzzlesSolved)
-      ? parsed.puzzlesSolved.filter((id): id is PuzzleId => validPuzzleIds.has(id))
-      : [];
-
-    // C1: keep only array-valued step progress; drop malformed entries.
-    const rawProgress = parsed.puzzleStepProgress;
-    const puzzleStepProgress: LabSaveState['puzzleStepProgress'] = {};
-    if (rawProgress && typeof rawProgress === 'object') {
-      for (const [key, value] of Object.entries(rawProgress)) {
-        if (validPuzzleIds.has(key as PuzzleId) && Array.isArray(value)) {
-          puzzleStepProgress[key as PuzzleId] = value.filter((entry): entry is string => typeof entry === 'string');
-        }
-      }
-    }
-
-    const filesCollected = Array.isArray(parsed.filesCollected)
-      ? parsed.filesCollected.filter((id): id is string => typeof id === 'string')
-      : [];
-    const heardMonologues = Array.isArray(parsed.heardMonologues)
-      ? parsed.heardMonologues.filter((id): id is string => typeof id === 'string')
-      : [];
-
-    return {
-      filesCollected,
-      puzzlesSolved,
-      puzzleStepProgress,
-      e5BackupCable: Boolean(parsed.e5BackupCable),
-      gameLang: parsed.gameLang === 'en' ? 'en' : 'cn',
-      heardMonologues,
-    };
+    return normalizeSaveState(JSON.parse(raw));
   } catch {
     return createInitialSaveState();
   }
@@ -160,6 +169,17 @@ export function collectClueDocument(state: LabSaveState, clueId: string): Puzzle
 }
 
 /**
+ * Whether every cross-room prerequisite clue for a puzzle has been collected.
+ * Puzzles without `requiresClueIds` are always met.
+ */
+export function chainPrerequisitesMet(state: LabSaveState, puzzleId: PuzzleId): boolean {
+  const def = PUZZLE_DEFINITIONS[puzzleId];
+  if (!def) return false;
+  const required = def.requiresClueIds ?? [];
+  return required.every((id) => state.filesCollected.includes(id));
+}
+
+/**
  * Deterministic state-machine transition for all puzzle rooms (Z22–Z29 & Z07 E1).
  * Handles ordered validation, error feedback + reset, reward document auto-granting,
  * and mainline enhancement linkage (E1–E5).
@@ -192,6 +212,20 @@ export function interactWithPuzzleNode(
       soundCue: 'chime',
       anim: nodeMeta.anim,
       lampColor: 0x4cc496,
+    };
+  }
+
+  // Cross-room clue chain: blocked until prerequisite clues are collected.
+  if (!chainPrerequisitesMet(state, puzzleId)) {
+    const missing = (def.requiresClueIds ?? []).filter((id) => !state.filesCollected.includes(id));
+    const titles = missing.map((id) => CLUE_MAP[id]?.title ?? id).join('、');
+    return {
+      nextState: state,
+      outcome: 'locked',
+      message: `未解鎖：需先取得《${titles}》。`,
+      soundCue: 'steam',
+      anim: 'spring-back',
+      lampColor: 0x6b7280,
     };
   }
 

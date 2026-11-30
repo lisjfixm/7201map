@@ -9,6 +9,19 @@ export default defineConfig(() => {
     // GitHub Pages serves the app under /<repo-name>/; CI passes VITE_BASE.
     // Local dev / default build keeps root '/'.
     base: process.env.VITE_BASE ?? '/',
+    build: {
+      rollupOptions: {
+        output: {
+          // Split heavy vendor code so the mobile first paint does not wait on three.js.
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('three')) return 'three-vendor';
+            if (id.includes('react') || id.includes('react-dom')) return 'react-vendor';
+            return undefined;
+          },
+        },
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),

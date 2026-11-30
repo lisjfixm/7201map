@@ -7,7 +7,9 @@ import {
   createDoorAssembly,
   createFireExtinguisher,
   createFloatingDust,
+  createFountainPen,
   createInsulatedPipe,
+  createLighter,
   createSensorySculpture,
   createT8Fixture,
 } from '../props';
@@ -494,6 +496,16 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
   stack.position.set(-0.28, 0.86, 0.04);
   stack.rotation.y = 0.15;
   desk.add(stack);
+
+  // Static pocket-prop display on the desk surface (no picking / backpack wiring)
+  const deskPen = createFountainPen(mats);
+  deskPen.position.set(0.32, 0.79, -0.14);
+  deskPen.rotation.y = 0.5;
+  const deskLighter = createLighter(mats);
+  deskLighter.position.set(0.4, 0.79, 0.12);
+  deskLighter.rotation.y = -0.3;
+  desk.add(deskPen, deskLighter);
+
   addContactShadow(desk, mats, 1.55, 0.92, 0.45);
   group.add(desk);
 

@@ -24,9 +24,11 @@ import { buildZoneScene } from './zoneRegistry';
 /** Minimal headless material proxy (same pattern as doorIntegrity.test.ts) */
 function makeMockMaterialLibrary(): LabMaterialLibrary {
   const cache = new Map<string, THREE.MeshStandardMaterial>();
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true });
   return new Proxy({} as LabMaterialLibrary, {
     get(_target, prop) {
       if (prop === 'materials') return Array.from(cache.values());
+      if (prop === 'getContactShadowMat') return () => shadowMat;
       if (prop === 'applyQualityProfile' || prop === 'dispose') return () => {};
       const key = String(prop);
       if (!cache.has(key)) {

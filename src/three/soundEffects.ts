@@ -6,6 +6,13 @@ import {
 
 let sharedAudioCtx: AudioContext | null = null;
 
+/** Master SFX volume multiplier (0..1); cassette tape playback is handled separately. */
+let sfxVolume = 1;
+
+export function setSfxVolume(v: number): void {
+  sfxVolume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+}
+
 // Shared white-noise buffers reused across footstep cues to avoid allocating a fresh
 // AudioBuffer on every step. Regenerated only when the sampleRate changes.
 let cachedNoise: { sampleRate: number; normal: AudioBuffer; water: AudioBuffer } | null = null;
@@ -53,7 +60,7 @@ export function playPuzzleSoundCue(cue: SoundCueType, isError = false): void {
 
   const now = ctx.currentTime;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.14, now);
+  master.gain.setValueAtTime(0.14 * sfxVolume, now);
   master.connect(ctx.destination);
 
   if (cue === 'steam') {
@@ -135,7 +142,7 @@ export function playSurfaceFootstep(params: FootstepSynthParams): void {
 
   const now = ctx.currentTime;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(params.gain, now);
+  master.gain.setValueAtTime(params.gain * sfxVolume, now);
   master.connect(ctx.destination);
 
   // Layer 1: Low-end heel impact thump
@@ -243,7 +250,7 @@ export function playFlashlightClick(turningOn: boolean): void {
   osc.type = 'square';
   osc.frequency.setValueAtTime(turningOn ? 1150 : 820, now);
   osc.frequency.exponentialRampToValueAtTime(turningOn ? 1680 : 480, now + 0.028);
-  gain.gain.setValueAtTime(0.08, now);
+  gain.gain.setValueAtTime(0.08 * sfxVolume, now);
   gain.gain.exponentialRampToValueAtTime(0.002, now + 0.036);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -257,7 +264,7 @@ export function playDoorTransitionCue(): void {
   if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.13, now);
+  master.gain.setValueAtTime(0.13 * sfxVolume, now);
   master.connect(ctx.destination);
 
   // Metallic handle latch
@@ -294,7 +301,7 @@ export function playArchiveCabinetCue(isOpen: boolean): void {
   if (!ctx) return;
   const now = ctx.currentTime;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.14, now);
+  master.gain.setValueAtTime(0.14 * sfxVolume, now);
   master.connect(ctx.destination);
 
   // Filtered noise burst for steel drawer rail glide + paper rustle

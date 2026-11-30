@@ -36,7 +36,7 @@ export interface PuzzleNode {
   requires?: string[];
   onSolved?: () => void;
   /** Optional local animation trigger invoked by SceneEngine on click */
-  onVisualTrigger?: (outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected') => void;
+  onVisualTrigger?: (outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected' | 'locked') => void;
 }
 
 export interface DoorPortalTarget {

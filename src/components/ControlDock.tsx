@@ -29,6 +29,7 @@ import {
   IconClose,
   IconCubeExport,
   IconDoor,
+  IconDocument,
   IconDownload,
   IconFilm,
   IconGrid,
@@ -63,6 +64,8 @@ interface ControlDockProps {
   onOpenPuzzles: () => void;
   onOpenMaterials: () => void;
   onOpenAudit: () => void;
+  onOpenSettings: () => void;
+  onOpenSave: () => void;
   onCaptureSnapshot: () => void;
   onExportGlb: () => void;
   onEnterPlayMode: () => void;
@@ -96,6 +99,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onOpenPuzzles,
   onOpenMaterials,
   onOpenAudit,
+  onOpenSettings,
+  onOpenSave,
   onCaptureSnapshot,
   onExportGlb,
   onEnterPlayMode,
@@ -685,6 +690,32 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 <span className="font-mono-tabular text-[11px] text-[#8bc9b5]">
                   {puzzlesSolvedCount}/{puzzlesTotalCount}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePopover(null);
+                  onOpenSave();
+                }}
+                title="存檔槽與解謎進度"
+                className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <IconDocument className="w-3.5 h-3.5 text-[#7cc4ab]" />
+                <span className="hidden xl:inline">存檔</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePopover(null);
+                  onOpenSettings();
+                }}
+                title="遊戲設定：畫質、音訊、靈敏度與左右手配置"
+                className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <IconSliders className="w-3.5 h-3.5 text-[#c8a56a]" />
+                <span className="hidden xl:inline">設定</span>
               </button>
 
               <button

@@ -75,6 +75,8 @@ export interface FirstPersonInput {
   right: number;
   sprint: boolean;
   crouch: boolean;
+  /** When false, head-bob offsets are held at zero (head-bob disabled). Defaults to true. */
+  headBob?: boolean;
 }
 
 export interface FirstPersonStepResult {
@@ -92,6 +94,26 @@ export const SPRINT_SPEED = 4.05;
 export const CROUCH_SPEED = 1.45;
 export const MAX_PITCH = 1.22; // ~70 deg up/down
 export const DOOR_WALL_THICKNESS = 0.24;
+/** Base mouse-look radians per pixel; multiplied by the caller's sensitivity scale. */
+export const BASE_LOOK_SENSITIVITY = 0.0024;
+
+/**
+ * Pure yaw/pitch look-delta application. Negative dx turns left (+yaw convention matches the
+ * controller's forward vector); pitch is clamped to MAX_PITCH.
+ */
+export function applyLookDelta(
+  yaw: number,
+  pitch: number,
+  dx: number,
+  dy: number,
+  sensitivity: number,
+): { yaw: number; pitch: number } {
+  const s = Math.max(0, sensitivity);
+  return {
+    yaw: yaw - dx * s,
+    pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch - dy * s)),
+  };
+}
 
 /**
  * Computes walkable inner room bounds for a given zone and scale preset, keeping the player
@@ -769,7 +791,11 @@ export function stepFirstPersonMotion(
   let stepAccumulator = state.stepAccumulator;
   let didFootstep = false;
 
-  if (actualDist > 0.002 && moveDist > 0.001) {
+  if (input.headBob === false) {
+    // Head-bob disabled: hold offsets at zero, keep the phase so re-enabling continues smoothly.
+    bobOffsetY = 0;
+    bobOffsetX = 0;
+  } else if (actualDist > 0.002 && moveDist > 0.001) {
     const strideLen = input.crouch ? 0.95 : input.sprint ? 1.48 : 1.18;
     const bobRate = input.crouch ? 6.5 : input.sprint ? 12.2 : 8.6;
     const bobAmpY = input.crouch ? 0.022 : input.sprint ? 0.052 : 0.034;

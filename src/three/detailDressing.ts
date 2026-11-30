@@ -11,6 +11,7 @@ import {
   addContactShadow,
   addInstancedZoneClutter,
   createFireExtinguisher,
+  createFloatingDust,
   createReagentShelf,
   makeRng,
 } from './props';
@@ -193,6 +194,69 @@ export function createUtilityPushCart(mats: LabMaterialLibrary, seed: number): T
   g.add(metalTray, bottle, flask, files);
 
   addContactShadow(g, mats, 1.05, 0.72, 0.52);
+  return g;
+}
+
+/**
+ * Wall plaster crack: a low-poly irregular dark strip cluster mounted on a wall.
+ * Density is gated by detailTier in the composer; no interaction wiring.
+ */
+export function createWallCrack(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x141410,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  let x = 0;
+  let y = 0.72 + rng() * 0.28;
+  const strips = 5 + Math.floor(rng() * 3);
+  for (let i = 0; i < strips; i++) {
+    const len = 0.12 + rng() * 0.22;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.006, len, 0.002), mat);
+    x += (rng() - 0.5) * 0.08;
+    y -= len * 0.55;
+    strip.position.set(x, y, 0);
+    strip.rotation.z = (rng() - 0.5) * 0.5;
+    g.add(strip);
+  }
+  return g;
+}
+
+/**
+ * Eye-zone cool-white screen spill: a faint cold radial glow decal mounted on a wall.
+ * Decorative only; does not add a shadow-casting light.
+ */
+export function createCoolScreenSpill(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    map: mats.puddleSheenTex,
+    color: 0xbfe0f5,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), mat);
+  g.add(glow);
+  return g;
+}
+
+/**
+ * Mouth-zone dampness: fine condensation droplets clinging to the lower wall band.
+ * Droplets are flattened low-poly spheres; no interaction wiring.
+ */
+export function createCondensationDroplets(mats: LabMaterialLibrary, seed: number, count: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  for (let i = 0; i < count; i++) {
+    const r = 0.006 + rng() * 0.008;
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), mats.glassJar);
+    drop.scale.z = 0.5;
+    drop.position.set((rng() - 0.5) * 1.2, 0.12 + rng() * 0.55, 0);
+    g.add(drop);
+  }
   return g;
 }
 
@@ -1036,6 +1100,71 @@ export function applyZoneDetailDressing(
     group.add(puddle);
     // Reserve puddle center against furniture/files so reflection reads crisply
     reserveSpot(px, pz, Math.max(rx, rz) * 0.85);
+  }
+
+  // --- 3b. Wall wear, drifting dust & per-zone atmosphere (gated by detailTier) ---
+  const zoneSeed = zoneId.charCodeAt(1) * 919 + zoneId.charCodeAt(2) * 353;
+
+  // Plaster cracks: sparse on standard, denser on higher tiers; keep clear of doorways.
+  const crackCount = qp.detailTier === 1 ? 1 : qp.detailTier === 2 ? 2 : 3;
+  for (let i = 0; i < crackCount; i++) {
+    const wall = pickWallSide(i + 5);
+    const span = wall === 'N' || wall === 'S' ? w : d;
+    const along = ((i + 0.5) / crackCount - 0.5) * Math.max(0.6, span - 1.6);
+    if (isNearDoorway(wall, along, 0.7)) continue;
+    const crack = createWallCrack(mats, 4100 + i * 47 + zoneSeed);
+    mountOnWall(crack, wall, along, 0.42, 0.012);
+  }
+
+  // Drifting dust motes across the room; standard stays light.
+  const dustCount = qp.detailTier === 1 ? 16 : qp.detailTier === 2 ? 28 : 40;
+  group.add(
+    createFloatingDust(
+      mats,
+      {
+        minX: -w / 2 + 0.35,
+        maxX: w / 2 - 0.35,
+        minY: 0.35,
+        maxY: Math.max(0.8, h - 0.35),
+        minZ: -d / 2 + 0.35,
+        maxZ: d / 2 - 0.35,
+      },
+      dustCount,
+      6100 + zoneSeed,
+      { color: 0xe6dfcf, size: 0.06, opacity: 0.4 },
+    ),
+  );
+
+  // Ear (archive) oppressive maze: low-lying thin mist near the floor.
+  if (budget.profile === 'archive') {
+    const mist = createFloatingDust(
+      mats,
+      {
+        minX: -w / 2 + 0.4,
+        maxX: w / 2 - 0.4,
+        minY: 0.15,
+        maxY: 0.7,
+        minZ: -d / 2 + 0.4,
+        maxZ: d / 2 - 0.4,
+      },
+      qp.detailTier >= 2 ? 14 : 8,
+      5200 + zoneSeed,
+      { isMist: true, opacity: 0.22, size: 1.5 },
+    );
+    group.add(mist);
+  }
+
+  // Eye (surveillance) cold light: faint cool-white screen spill on a wall.
+  if (budget.profile === 'surveillance') {
+    const spill = createCoolScreenSpill(mats);
+    mountOnWall(spill, 'E', 0, 1.35, 0.015);
+  }
+
+  // Mouth (core) dampness: condensation droplets along the lower wall band.
+  if (budget.profile === 'core') {
+    const dropletCount = qp.detailTier === 1 ? 10 : qp.detailTier === 2 ? 16 : 22;
+    const droplets = createCondensationDroplets(mats, 5300 + zoneSeed, dropletCount);
+    mountOnWall(droplets, 'N', 0, 0, 0.012);
   }
 
   // --- 4. Lab Instruments, Equipment Cabinets & Narrative Clutter on Floor ---

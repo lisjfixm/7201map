@@ -15,6 +15,15 @@ import {
 import { PUZZLE_ORDER, type PuzzleId } from './data/puzzleData';
 import { findMonologue, type MonologueLine, type MonologueTrigger } from './data/monologue';
 import { APP_VERSION } from './data/version';
+import { loadSettings, persistSettings, type GameSettings } from './data/settings';
+import {
+  loadSaveSlots,
+  persistSaveSlot,
+  deleteSaveSlot,
+  createSaveSlot,
+  migrateLegacySave,
+  type SaveSlotEntry,
+} from './data/saveSlots';
 import {
   collectClueDocument,
   createInitialSaveState,
@@ -24,7 +33,7 @@ import {
   type GameLang,
   type LabSaveState,
 } from './data/puzzleEngine';
-import { SceneEngine, type CrosshairTargetInfo } from './three/SceneEngine';
+import type { SceneEngine, CrosshairTargetInfo } from './three/SceneEngine';
 import type { PuzzleNode } from './three/builders/types';
 import {
   setZoneBgm,
@@ -32,8 +41,10 @@ import {
   playSting,
   stopAllBgm,
   preloadAllAudio,
+  setBgmVolume,
   type BgmState,
 } from './three/bgmManager';
+import { setCassetteVolume } from './three/cassettePlayers';
 import {
   isTestMinimapEnabled,
   type MinimapPlayerPose,
@@ -57,6 +68,8 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { MaterialDrawer } from './components/MaterialDrawer';
 import { PromptAuditModal } from './components/PromptAuditModal';
 import { PuzzleHudDrawer } from './components/PuzzleHudDrawer';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { SaveProgressDrawer } from './components/SaveProgressDrawer';
 
 interface PuzzleToast {
   message: string;
@@ -94,6 +107,10 @@ export default function App() {
   const [puzzleToast, setPuzzleToast] = useState<PuzzleToast | null>(null);
   const [e1CountdownSec, setE1CountdownSec] = useState<number | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [saveOpen, setSaveOpen] = useState<boolean>(false);
+  const [slots, setSlots] = useState<SaveSlotEntry[]>([]);
 
   // First-Person Play Mode states
   const viewportRootRef = useRef<HTMLDivElement | null>(null);
@@ -139,6 +156,8 @@ export default function App() {
   loopLevelRef.current = loopLevel;
   const playModeRef = useRef(playMode);
   playModeRef.current = playMode;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const zone = ZONE_MAP[zoneId];
   const metrics = useMemo(() => getZoneScaledMetrics(zone, scalePreset), [zone, scalePreset]);
@@ -158,6 +177,72 @@ export default function App() {
     persistSaveState(next);
     engineRef.current?.syncSaveState(next);
   }, []);
+
+  // Push persisted preferences into the engine and audio managers.
+  const applySettingsToEngine = useCallback((s: GameSettings) => {
+    const engine = engineRef.current;
+    engine?.setHeadBob(s.headBob);
+    engine?.setLookSensitivity(s.mouseSensitivity, 'mouse');
+    engine?.setLookSensitivity(s.touchSensitivity, 'touch');
+    engine?.setSfxVolume(s.sfxVolume);
+    setBgmVolume(s.bgmVolume);
+    setCassetteVolume(s.sfxVolume);
+  }, []);
+
+  const updateSettings = useCallback(
+    (patch: Partial<GameSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        persistSettings(next);
+        applySettingsToEngine(next);
+        return next;
+      });
+      if (patch.quality !== undefined) {
+        setQualityPreset(patch.quality);
+        engineRef.current?.setQualityPreset(patch.quality);
+      }
+      if (patch.filmFilter !== undefined) setFilmFilter(patch.filmFilter);
+    },
+    [applySettingsToEngine],
+  );
+
+  const refreshSlots = useCallback(() => setSlots(loadSaveSlots()), []);
+
+  const handleLoadSlot = useCallback(
+    (entry: SaveSlotEntry) => {
+      commitSaveState(entry.state);
+      refreshSlots();
+      showToast(`已載入存檔「${entry.label}」`, 'success');
+    },
+    [commitSaveState, refreshSlots, showToast],
+  );
+
+  const handleOverwriteSlot = useCallback(
+    (slotId: number) => {
+      const existing = slots.find((s) => s.slotId === slotId);
+      if (!existing) return;
+      persistSaveSlot({ ...existing, updatedAt: Date.now(), state: saveStateRef.current });
+      refreshSlots();
+      showToast(`已覆蓋存檔「${existing.label}」`, 'info');
+    },
+    [slots, refreshSlots, showToast],
+  );
+
+  const handleSaveNewSlot = useCallback(() => {
+    const label = `存檔 ${slots.length + 1}（第 ${loopLevelRef.current} 週目）`;
+    createSaveSlot(saveStateRef.current, label);
+    refreshSlots();
+    showToast('已寫入新存檔槽', 'success');
+  }, [slots.length, refreshSlots, showToast]);
+
+  const handleDeleteSlot = useCallback(
+    (slotId: number) => {
+      deleteSaveSlot(slotId);
+      refreshSlots();
+      showToast('已刪除存檔槽', 'info');
+    },
+    [refreshSlots, showToast],
+  );
 
   const triggerMonologue = useCallback(
     (trigger: MonologueTrigger, zone: ZoneId | 'any') => {
@@ -264,6 +349,21 @@ export default function App() {
     }, 1000);
     return () => window.clearTimeout(tid);
   }, [e1CountdownSec, commitSaveState, showToast]);
+
+  // Migrate the legacy single-save into numbered slots once on boot.
+  useEffect(() => {
+    migrateLegacySave();
+    setSlots(loadSaveSlots());
+  }, []);
+
+  // Restore persisted quality and film filter on boot; engine-side preferences
+  // are pushed again once the engine finishes mounting.
+  useEffect(() => {
+    setQualityPreset(settings.quality);
+    setFilmFilter(settings.filmFilter);
+    engineRef.current?.setQualityPreset(settings.quality);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // BGM: follow the active zone theme.
   useEffect(() => {
@@ -658,16 +758,19 @@ export default function App() {
     [commitSaveState],
   );
 
+  // Fires right before the old zone is swapped out: raise the black curtain.
+  const handleZonePromoting = useCallback((_targetZone: ZoneId, _label: string) => {
+    if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
+    if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
+    setDoorTransitionFade(true);
+    setCrosshairTarget(null);
+  }, []);
+  const handleZonePromotingRef = useRef(handleZonePromoting);
+  handleZonePromotingRef.current = handleZonePromoting;
+
+  // Fires after the new zone is built: sync state, then fade the curtain out.
   const handleZonePromoted = useCallback(
     (newZoneId: ZoneId, zoneName: string) => {
-      // Reuse the existing doorway curtain for a minimal post-swap blackout:
-      // the engine has already built the new zone before this callback fires,
-      // so the mask hides the freshly revealed frame, then fades out.
-      if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
-      if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
-
-      setDoorTransitionFade(true);
-      setCrosshairTarget(null);
       setZoneId(newZoneId);
       setActiveSubArea(null);
       if (newZoneId !== 'Z07') setE1CountdownSec(null);
@@ -683,79 +786,97 @@ export default function App() {
   const handleZonePromotedRef = useRef(handleZonePromoted);
   handleZonePromotedRef.current = handleZonePromoted;
 
-  // Mount isolated Three.js engine once (guarded against WebGL unavailability)
+  // Mount isolated Three.js engine once (guarded against WebGL unavailability).
+  // SceneEngine is pulled in by dynamic import so the three.js vendor bundle
+  // stays out of the initial chunk on mobile.
   useEffect(() => {
     const el = canvasMountRef.current;
     if (!el) return;
+    let disposed = false;
     let engine: SceneEngine | null = null;
-    try {
-      setWebglError(null);
-      engine = new SceneEngine(
-        el,
-        {
-          onSelectZoneFromCanvas: (pickedId) => {
-            setZoneId(pickedId);
-            setActiveSubArea(null);
-            setCameraMode('main');
-            engine?.loadZone(pickedId, 'main', false);
-          },
-          onHoverBlueprintLabel: (label) => {
-            setBlueprintHoverLabel(label);
-          },
-          onInteractPuzzleNode: (node) => {
-            handleInteractCanvasNodeRef.current(node);
-          },
-          onCrosshairTargetChange: (target) => {
-            setCrosshairTarget(target);
-          },
-          onPointerLockChange: (locked) => {
-            setPointerLocked(locked);
-          },
-          onEnterDoorPortal: (targetZone, label) => {
-            handleEnterDoorPortalRef.current(targetZone, label);
-          },
-          onDoorToggled: (targetZone, label, isOpen) => {
-            handleDoorToggledRef.current(targetZone, label, isOpen);
-          },
-          onCabinetToggled: (label, isOpen) => {
-            handleCabinetToggledRef.current(label, isOpen);
-          },
-          onCassetteToggled: (label, isPlaying) => {
-            handleCassetteToggledRef.current(label, isPlaying);
-          },
-          onCassetteEnded: () => {
-            handleCassetteEndedRef.current();
-          },
-          onZonePromoted: (newZoneId, zoneName) => {
-            handleZonePromotedRef.current(newZoneId, zoneName);
-          },
-          onMinimapDataChange: (snapshot) => {
-            setMinimapSnapshot(snapshot);
-          },
-          onFootstep: (params) => {
-            footstepCountRef.current += 1;
-            const rootEl = viewportRootRef.current;
-            if (rootEl) {
-              rootEl.dataset.footstepCount = String(footstepCountRef.current);
-              rootEl.dataset.footstepSurface = params.surface;
-            }
-          },
-          onWakeCutsceneComplete: () => {
-            handleWakeCompleteRef.current();
-          },
-          onWakeSeenWall: () => {
-            handleWakeSeenWallRef.current();
-          },
-        },
-        initialQuality,
-      );
-      engine.syncSaveState(saveStateRef.current);
-      engineRef.current = engine;
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : '無法建立 WebGL2 繪圖環境';
-      setWebglError(detail);
-    }
+
+    void import('./three/SceneEngine')
+      .then(({ SceneEngine: Engine }) => {
+        if (disposed) return;
+        try {
+          setWebglError(null);
+          engine = new Engine(
+            el,
+            {
+              onSelectZoneFromCanvas: (pickedId) => {
+                setZoneId(pickedId);
+                setActiveSubArea(null);
+                setCameraMode('main');
+                engine?.loadZone(pickedId, 'main', false);
+              },
+              onHoverBlueprintLabel: (label) => {
+                setBlueprintHoverLabel(label);
+              },
+              onInteractPuzzleNode: (node) => {
+                handleInteractCanvasNodeRef.current(node);
+              },
+              onCrosshairTargetChange: (target) => {
+                setCrosshairTarget(target);
+              },
+              onPointerLockChange: (locked) => {
+                setPointerLocked(locked);
+              },
+              onEnterDoorPortal: (targetZone, label) => {
+                handleEnterDoorPortalRef.current(targetZone, label);
+              },
+              onDoorToggled: (targetZone, label, isOpen) => {
+                handleDoorToggledRef.current(targetZone, label, isOpen);
+              },
+              onCabinetToggled: (label, isOpen) => {
+                handleCabinetToggledRef.current(label, isOpen);
+              },
+              onCassetteToggled: (label, isPlaying) => {
+                handleCassetteToggledRef.current(label, isPlaying);
+              },
+              onCassetteEnded: () => {
+                handleCassetteEndedRef.current();
+              },
+              onZonePromoting: (targetZone, label) => {
+                handleZonePromotingRef.current(targetZone, label);
+              },
+              onZonePromoted: (newZoneId, zoneName) => {
+                handleZonePromotedRef.current(newZoneId, zoneName);
+              },
+              onMinimapDataChange: (snapshot) => {
+                setMinimapSnapshot(snapshot);
+              },
+              onFootstep: (params) => {
+                footstepCountRef.current += 1;
+                const rootEl = viewportRootRef.current;
+                if (rootEl) {
+                  rootEl.dataset.footstepCount = String(footstepCountRef.current);
+                  rootEl.dataset.footstepSurface = params.surface;
+                }
+              },
+              onWakeCutsceneComplete: () => {
+                handleWakeCompleteRef.current();
+              },
+              onWakeSeenWall: () => {
+                handleWakeSeenWallRef.current();
+              },
+            },
+            initialQuality,
+          );
+          engine.syncSaveState(saveStateRef.current);
+          engineRef.current = engine;
+          applySettingsToEngine(settingsRef.current);
+          engine.setQualityPreset(settingsRef.current.quality);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : '無法建立 WebGL2 繪圖環境';
+          setWebglError(detail);
+        }
+      })
+      .catch(() => {
+        if (!disposed) setWebglError('無法載入 3D 繪圖模組');
+      });
+
     return () => {
+      disposed = true;
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
       if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
@@ -765,7 +886,7 @@ export default function App() {
       if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
       setMonoCaption(null);
     };
-  }, [initialQuality]);
+  }, [initialQuality, applySettingsToEngine]);
 
   // Keyboard shortcuts for both First-Person Play Mode and Studio Inspector Mode
   useEffect(() => {
@@ -1019,7 +1140,7 @@ export default function App() {
       )}
 
       {/* Inner-monologue subtitle caption (bottom lower-third, bilingual) */}
-      {monoCaption && (
+      {settings.subtitles && monoCaption && (
         <div
           role="status"
           aria-live="polite"
@@ -1069,6 +1190,14 @@ export default function App() {
           onInteract={handleCrosshairInteract}
           onVirtualMove={handleVirtualMove}
           onExitPlayMode={handleExitPlayMode}
+          touchHandedness={settings.touchHandedness}
+          onOpenSave={() => {
+            engineRef.current?.releasePointerLock();
+            setMaterialsOpen(false);
+            setAuditOpen(false);
+            setPuzzlesOpen(false);
+            setSaveOpen(true);
+          }}
         />
       ) : screen === 'studio' ? (
         <ControlDock
@@ -1100,12 +1229,30 @@ export default function App() {
           onOpenMaterials={() => {
             setAuditOpen(false);
             setPuzzlesOpen(false);
+            setSaveOpen(false);
+            setSettingsOpen(false);
             setMaterialsOpen(true);
           }}
           onOpenAudit={() => {
             setMaterialsOpen(false);
             setPuzzlesOpen(false);
+            setSaveOpen(false);
+            setSettingsOpen(false);
             setAuditOpen(true);
+          }}
+          onOpenSettings={() => {
+            setMaterialsOpen(false);
+            setAuditOpen(false);
+            setPuzzlesOpen(false);
+            setSaveOpen(false);
+            setSettingsOpen(true);
+          }}
+          onOpenSave={() => {
+            setMaterialsOpen(false);
+            setAuditOpen(false);
+            setPuzzlesOpen(false);
+            setSettingsOpen(false);
+            setSaveOpen(true);
           }}
           onCaptureSnapshot={handleCaptureSnapshot}
           onExportGlb={handleExportGlb}
@@ -1148,6 +1295,27 @@ export default function App() {
         onJumpZone={handleSelectZone}
         onSelectScale={handleSelectScale}
         onSelectSubArea={handleSelectSubArea}
+      />
+
+      {/* Settings panel: graphics, audio, control preferences (persisted) */}
+      <SettingsDrawer
+        open={settingsOpen}
+        settings={settings}
+        onClose={() => setSettingsOpen(false)}
+        onUpdate={updateSettings}
+      />
+
+      {/* Multi-slot save / progress panel */}
+      <SaveProgressDrawer
+        open={saveOpen}
+        saveState={saveState}
+        loopLevel={loopLevel}
+        slots={slots}
+        onClose={() => setSaveOpen(false)}
+        onLoadSlot={handleLoadSlot}
+        onOverwriteSlot={handleOverwriteSlot}
+        onSaveNewSlot={handleSaveNewSlot}
+        onDeleteSlot={handleDeleteSlot}
       />
     </div>
   );

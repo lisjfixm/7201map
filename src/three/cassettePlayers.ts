@@ -19,6 +19,28 @@ import type { CassetteTapeTarget } from './builders/types';
 const audioElements = new Map<string, HTMLAudioElement>();
 const endedHandlers = new Map<string, () => void>();
 
+/** Cassette element base volume. */
+const CASSETTE_BASE_VOLUME = 0.66;
+/** Master cassette volume multiplier (0..1). */
+let cassetteMasterVolume = 1;
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Current cassette master volume (0..1), exposed for tests / settings sync. */
+export function getCassetteVolume(): number {
+  return cassetteMasterVolume;
+}
+
+/** Set the cassette master volume (clamped 0..1) and reapply it to loaded tapes. */
+export function setCassetteVolume(value: number): void {
+  cassetteMasterVolume = clamp01(typeof value === 'number' && Number.isFinite(value) ? value : 1);
+  for (const el of audioElements.values()) {
+    el.volume = CASSETTE_BASE_VOLUME * cassetteMasterVolume;
+  }
+}
+
 function resolveUrl(target: CassetteTapeTarget, lang: GameLang): string {
   if (lang === 'en' && target.audioUrlEn) return target.audioUrlEn;
   return target.audioUrl;
@@ -30,7 +52,7 @@ function getAudioElement(url: string): HTMLAudioElement | null {
   if (!el) {
     el = new Audio(url);
     el.loop = false;
-    el.volume = 0.66;
+    el.volume = CASSETTE_BASE_VOLUME * cassetteMasterVolume;
     el.preload = 'auto';
     el.addEventListener('ended', () => {
       endedHandlers.get(url)?.();

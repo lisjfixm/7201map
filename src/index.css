@@ -42,6 +42,60 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* Shared settings-row / toggle / slider controls (settings & save drawers) */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.setting-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.setting-slider input[type="range"] {
+  width: 100%;
+  accent-color: #8bc9b5;
+}
+
+.setting-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.35);
+  color: #9aa1aa;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.setting-toggle-on {
+  background: #1a2e28;
+  border-color: rgba(95, 163, 141, 0.5);
+  color: #e1f5ee;
+}
+
+.setting-toggle-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: #5c646d;
+  transition: background 120ms ease;
+}
+
+.setting-toggle-on .setting-toggle-dot {
+  background: #7cc4ab;
+}
+
 /* Precision architectural surface shading (compositor-safe, zero backdrop-filter over WebGL) */
 .studio-panel {
   background: linear-gradient(180deg, rgba(19, 22, 26, 0.96) 0%, rgba(12, 14, 17, 0.97) 100%);

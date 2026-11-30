@@ -35,9 +35,11 @@ import { getQualityProfile, type QualityPreset } from './qualityConfig';
 import type { GameLang, LabSaveState } from '../data/puzzleEngine';
 import {
   DOOR_WALL_THICKNESS,
+  BASE_LOOK_SENSITIVITY,
   CROUCH_EYE_HEIGHT,
   MAX_PITCH,
   STANDING_EYE_HEIGHT,
+  applyLookDelta,
   clampToWalkBounds,
   computeRoomWalkBounds,
   computeYawPitchFromLook,
@@ -68,7 +70,7 @@ import type {
   MinimapPlayerPose,
   ZoneMinimapSnapshot,
 } from './minimapModel';
-import { playSurfaceFootstep } from './soundEffects';
+import { playSurfaceFootstep, setSfxVolume } from './soundEffects';
 
 // Pre-allocated scratch objects (zero GC in render loop)
 const _forward = new THREE.Vector3();
@@ -161,6 +163,8 @@ export interface SceneEngineCallbacks {
   onCassetteToggled?: (label: string, isPlaying: boolean) => void;
   onCassetteEnded?: (label: string) => void;
   onZonePromoted?: (newZoneId: ZoneId, zoneName: string) => void;
+  /** Fires once right before the old zone scene is swapped out (App raises the black curtain here). */
+  onZonePromoting?: (targetZone: ZoneId, label: string) => void;
   onMinimapDataChange?: (snapshot: ZoneMinimapSnapshot | null) => void;
   onFootstep?: (params: FootstepSynthParams) => void;
   onWakeCutsceneComplete?: () => void;
@@ -251,6 +255,9 @@ export class SceneEngine {
   };
   private virtualMove = { forward: 0, right: 0 };
   private virtualSprint = false;
+  private headBobEnabled = true;
+  private lookSensitivityMouse = 1;
+  private lookSensitivityTouch = 1;
   private activeLookPointerId: number | null = null;
   private fpLastPointer = { x: 0, y: 0 };
   /** When true, the flashlight pose snaps to the camera this frame instead of lerping from a stale position. */
@@ -725,14 +732,14 @@ export class SceneEngine {
   private handlePointerMove = (e: PointerEvent) => {
     if (this.playMode) {
       if (this.pointerLocked) {
-        this.applyLookDelta(e.movementX, e.movementY);
+        this.applyLookDelta(e.movementX, e.movementY, 'mouse');
       } else if (this.activeLookPointerId === e.pointerId) {
         const dx = e.clientX - this.fpLastPointer.x;
         const dy = e.clientY - this.fpLastPointer.y;
         this.fpLastPointer.x = e.clientX;
         this.fpLastPointer.y = e.clientY;
         const scale = e.pointerType === 'touch' ? 2.05 : 1.35;
-        this.applyLookDelta(dx * scale, dy * scale);
+        this.applyLookDelta(dx * scale, dy * scale, e.pointerType === 'touch' ? 'touch' : 'mouse');
       }
       return;
     }
@@ -1297,6 +1304,9 @@ export class SceneEngine {
     const oldPortal = oldZone.doorPortals?.find((p) => p.id === portalId) ?? null;
     const oldZoneId = this.currentZoneId;
 
+    // Front-swap hook before the promoted room replaces the current scene.
+    this.callbacks.onZonePromoting?.(adj.targetZone, oldPortal?.label ?? ZONE_MAP[adj.targetZone].name);
+
     // 1) Transform player coordinates & yaw into the adjacent room's local space with zero visual jump
     this.fpState = transformPlayerAcrossPortal(this.fpState, adj.offset, adj.rotationY);
 
@@ -1496,6 +1506,11 @@ export class SceneEngine {
     const prevCamPos = preserveCamera ? this.camera.position.clone() : null;
     const prevTarget = preserveCamera ? this.controls.target.clone() : null;
     const prevFov = preserveCamera ? this.camera.fov : null;
+
+    // The black-curtain transition hook is fired only by gameplay door
+    // crossings (promoteAdjacentZone) and the App's own door-portal handler.
+    // Generic loadZone calls (studio inspector, boot, quality/scale reload)
+    // must not raise a curtain that this path would never fade out.
 
     this.disposeCurrentZone();
     this.currentZoneId = zoneId;
@@ -1895,14 +1910,42 @@ export class SceneEngine {
     this.virtualSprint = sprinting;
   }
 
-  public applyLookDelta(dx: number, dy: number) {
+  public applyLookDelta(dx: number, dy: number, kind: 'mouse' | 'touch' = 'mouse') {
     if (!this.playMode) return;
-    const sensitivity = 0.0024;
-    this.fpState.yaw -= dx * sensitivity;
-    this.fpState.pitch = Math.max(
-      -MAX_PITCH,
-      Math.min(MAX_PITCH, this.fpState.pitch - dy * sensitivity),
+    const scale = kind === 'touch' ? this.lookSensitivityTouch : this.lookSensitivityMouse;
+    const next = applyLookDelta(
+      this.fpState.yaw,
+      this.fpState.pitch,
+      dx,
+      dy,
+      BASE_LOOK_SENSITIVITY * scale,
     );
+    this.fpState.yaw = next.yaw;
+    this.fpState.pitch = next.pitch;
+  }
+
+  /** Toggle head-bob sway; when disabled the camera offsets are held at zero. */
+  public setHeadBob(enabled: boolean): void {
+    this.headBobEnabled = Boolean(enabled);
+    if (!this.headBobEnabled) {
+      this.fpState.bobOffsetY = 0;
+      this.fpState.bobOffsetX = 0;
+    }
+  }
+
+  /** Separate mouse / touch look sensitivity, clamped to 0.2..2 (default 1). */
+  public setLookSensitivity(scale: number, kind: 'mouse' | 'touch'): void {
+    const clamped = Math.max(0.2, Math.min(2, Number.isFinite(scale) ? scale : 1));
+    if (kind === 'touch') {
+      this.lookSensitivityTouch = clamped;
+    } else {
+      this.lookSensitivityMouse = clamped;
+    }
+  }
+
+  /** Master SFX volume multiplier, clamped to 0..1. Cassette playback is handled elsewhere. */
+  public setSfxVolume(v: number): void {
+    setSfxVolume(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1)));
   }
 
   public requestCanvasPointerLock() {
@@ -2192,7 +2235,7 @@ export class SceneEngine {
 
   public triggerPuzzleNodeFeedback(
     nodeId: string,
-    outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected',
+    outcome: 'step' | 'solved' | 'error' | 'already_solved' | 'clue_collected' | 'locked',
   ) {
     const node = this.currentZone?.puzzleNodes?.find((n) => n.id === nodeId);
     node?.onVisualTrigger?.(outcome);
@@ -2408,7 +2451,7 @@ export class SceneEngine {
         const activeColliders = getActiveZoneColliders(this.currentZone);
         const step = stepFirstPersonMotion(
           this.fpState,
-          { forward: fwd, right, sprint, crouch: this.crouching },
+          { forward: fwd, right, sprint, crouch: this.crouching, headBob: this.headBobEnabled },
           this.walkBounds,
           delta,
           openApertures,

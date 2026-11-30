@@ -152,6 +152,25 @@ let currentZone: ZoneId = 'Z00';
 let currentState: BgmState = 'exploration';
 let currentBedKey: ThemeKey | null = null;
 
+/** Master BGM volume multiplier (0..1) applied over the bed/sting base volumes. */
+let bgmMasterVolume = 1;
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Current BGM master volume (0..1), exposed for tests / settings sync. */
+export function getBgmVolume(): number {
+  return bgmMasterVolume;
+}
+
+/** Set the BGM master volume (clamped 0..1) and reapply it to loaded beds/stings. */
+export function setBgmVolume(value: number): void {
+  bgmMasterVolume = clamp01(typeof value === 'number' && Number.isFinite(value) ? value : 1);
+  for (const el of bedElements.values()) el.volume = BED_VOLUME * bgmMasterVolume;
+  for (const el of stingElements.values()) el.volume = STING_VOLUME * bgmMasterVolume;
+}
+
 /** Per-element pending fade ramps, so a newer ramp can cancel stale steps. */
 const elementTimers = new Map<HTMLAudioElement, Set<ReturnType<typeof setTimeout>>>();
 /** Per-bed deferred pause/reset timer (A1: guarded by current bed key). */
@@ -259,7 +278,7 @@ function crossfadeToBed(key: ThemeKey): void {
       // Autoplay blocked until a gesture; the next interaction retries.
     });
   }
-  fadeTo(newEl, BED_VOLUME, FADE_SECONDS);
+  fadeTo(newEl, BED_VOLUME * bgmMasterVolume, FADE_SECONDS);
 }
 
 /** Recompute the bed from the latest zone + state and crossfade if it changed. */
@@ -286,7 +305,7 @@ export function playSting(kind: keyof typeof STING_FILE): void {
   el.currentTime = 0;
   el.volume = 0;
   void el.play()
-    .then(() => fadeTo(el, STING_VOLUME, 0.25))
+    .then(() => fadeTo(el, STING_VOLUME * bgmMasterVolume, 0.25))
     .catch(() => {
       // Autoplay blocked; non-fatal.
     });

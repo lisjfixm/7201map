@@ -8,12 +8,14 @@ import { buildZoneScene } from './zoneRegistry';
 
 function createMockMaterials(): LabMaterialLibrary {
   const mat = new THREE.MeshStandardMaterial({ color: 0x777777 });
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true });
   const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   return new Proxy(
     {},
     {
       get(_target, prop) {
         if (prop === 'contactShadowTex') return tex;
+        if (prop === 'getContactShadowMat') return () => shadowMat;
         if (prop === 'dispose') return () => {};
         return mat;
       },

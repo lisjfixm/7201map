@@ -4,7 +4,9 @@ import {
   addContactShadow,
   buildRoomShell,
   createDoorAssembly,
+  createFlashlightProp,
   createFloatingDust,
+  createKeyRing,
   createT8Fixture,
   makeRng,
 } from '../props';
@@ -272,6 +274,16 @@ export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
     }
   }
   dutyBench.add(benchTop, benchApron, leftPedestal, modestyPanel);
+
+  // Static pocket-prop display on the bench top (no picking / backpack wiring)
+  const benchKeys = createKeyRing(mats);
+  benchKeys.position.set(-0.36, 0.75, 0.18);
+  benchKeys.rotation.y = 0.4;
+  const benchFlashlight = createFlashlightProp(mats);
+  benchFlashlight.position.set(0.3, 0.75, -0.16);
+  benchFlashlight.rotation.y = -0.5;
+  dutyBench.add(benchKeys, benchFlashlight);
+
   addContactShadow(dutyBench, mats, 1.85, 0.96, 0.5);
   furniture.add(dutyBench);
 

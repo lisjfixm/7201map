@@ -630,6 +630,8 @@ export interface LabMaterialLibrary {
   dustMoteTex: THREE.CanvasTexture;
   /** Shared fixed-opacity floor scuff/stain decal material (F-18). */
   scuffDecalMat: THREE.MeshBasicMaterial;
+  /** Bucketed shared soft contact-shadow material for the given opacity. */
+  getContactShadowMat: (opacity: number) => THREE.MeshBasicMaterial;
   textures: THREE.Texture[];
   materials: THREE.Material[];
   applyQualityProfile: (profile: QualityProfile) => void;
@@ -1686,6 +1688,29 @@ export function createLabMaterialLibrary(
   const mistPuffTex = trackTex(makeRadialSprite('rgba(218,228,225,0.45)', 'rgba(180,196,192,0.16)'));
   const dustMoteTex = trackTex(makeRadialSprite('rgba(245,238,220,0.85)', 'rgba(210,205,190,0.15)', 64));
 
+  // Contact-shadow materials are bucketed by rounded opacity (0.36–0.6 range) so repeated
+  // soft shadows share one tracked MeshBasicMaterial instead of allocating one per prop.
+  const shadowMatBucket = new Map<number, THREE.MeshBasicMaterial>();
+  const getContactShadowMat = (opacity: number): THREE.MeshBasicMaterial => {
+    const clamped = Math.max(0.1, Math.min(0.8, Number.isFinite(opacity) ? opacity : 0.48));
+    const key = Math.round(clamped / 0.05);
+    let mat = shadowMatBucket.get(key);
+    if (!mat) {
+      mat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: contactShadowTex,
+          transparent: true,
+          opacity: key * 0.05,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        }),
+      );
+      shadowMatBucket.set(key, mat);
+    }
+    return mat;
+  };
+
   const lib: LabMaterialLibrary = {
     concrete: trackMat(
       new THREE.MeshPhysicalMaterial({
@@ -2467,6 +2492,7 @@ export function createLabMaterialLibrary(
         polygonOffsetFactor: -2,
       }),
     ),
+    getContactShadowMat,
     textures,
     materials,
     applyQualityProfile: (profile: QualityProfile) => {

@@ -60,6 +60,8 @@ export interface PuzzleDefinition {
   expectedSequence: string[];
   /** Distinct interactive nodes belonging to this puzzle */
   nodes: PuzzleStepMeta[];
+  /** Optional prerequisite clues (cross-room chain) that must be collected before this puzzle unlocks. */
+  requiresClueIds?: string[];
   /** Optional prerequisite clues for full lore/order validation */
   clueIds: string[];
 }
@@ -344,6 +346,7 @@ export const PUZZLE_DEFINITIONS: Record<PuzzleId, PuzzleDefinition> = {
       { nodeId: 'Z28-badge-mid', label: '中槽銅徽章（第二張剪影）', type: 'badge', soundCue: 'latch', anim: 'press' },
       { nodeId: 'Z28-badge-right', label: '右槽銅徽章（第三張剪影）', type: 'badge', soundCue: 'latch', anim: 'press' },
     ],
+    requiresClueIds: ['DOC-04-PASS'],
     clueIds: ['DOC-04-PASS', 'DOC-28-MANUSCRIPT'],
   },
   Z29: {
@@ -362,6 +365,7 @@ export const PUZZLE_DEFINITIONS: Record<PuzzleId, PuzzleDefinition> = {
       { nodeId: 'Z29-statue-nose', label: '鼻形石雕基座（留霧）', type: 'statue', soundCue: 'chime', anim: 'press' },
       { nodeId: 'Z29-statue-mouth', label: '口形石雕基座（留縫）', type: 'statue', soundCue: 'chime', anim: 'press' },
     ],
+    requiresClueIds: ['DOC-28-MANUSCRIPT', 'DOC-20-LASTWORDS'],
     clueIds: ['DOC-28-MANUSCRIPT', 'DOC-20-LASTWORDS'],
   },
   Z07_E1: {
@@ -380,6 +384,7 @@ export const PUZZLE_DEFINITIONS: Record<PuzzleId, PuzzleDefinition> = {
       { nodeId: 'Z07-keypad-seg2', label: '密碼輪盤中段（2-0 · Z09 磁帶）', type: 'terminal', soundCue: 'chime', anim: 'press' },
       { nodeId: 'Z07-keypad-seg3', label: '密碼輪盤末段（1-9 · Z23 卷宗）', type: 'terminal', soundCue: 'latch', anim: 'press' },
     ],
+    requiresClueIds: ['DOC-08-NOTE', 'DOC-09-TAPE', 'DOC-23-DOSSIER'],
     clueIds: ['DOC-08-NOTE', 'DOC-09-TAPE', 'DOC-23-DOSSIER'],
   },
 };

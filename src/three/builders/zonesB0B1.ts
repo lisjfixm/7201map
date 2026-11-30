@@ -10,6 +10,8 @@ import {
   createFloatingDust,
   createInsulatedPipe,
   createNightstandWithLamp,
+  createNotebook,
+  createPocketWatch,
   createSingleBed,
   createT8Fixture,
 } from '../props';
@@ -69,6 +71,16 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
   const stand = createNightstandWithLamp(mats);
   stand.position.set(-w / 2 + 0.34, 0, -1.65);
   stand.rotation.y = Math.PI / 2;
+
+  // Static pocket-prop display on the nightstand top (no picking / backpack wiring)
+  const standWatch = createPocketWatch(mats);
+  standWatch.position.set(0.11, 0.54, 0.08);
+  standWatch.rotation.y = 0.3;
+  const standNotebook = createNotebook(mats);
+  standNotebook.position.set(-0.1, 0.54, 0.09);
+  standNotebook.rotation.y = -0.2;
+  stand.add(standWatch, standNotebook);
+
   group.add(stand);
 
   // West wall bedhead: 3 pencil height marks + blank white acrylic plaque

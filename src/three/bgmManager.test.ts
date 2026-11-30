@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   allAudioUrls,
   getAudioAssetCount,
+  getBgmVolume,
   resolveBedKey,
+  setBgmVolume,
   themeForZone,
 } from './bgmManager.ts';
 
@@ -65,4 +67,30 @@ test('resolveBedKey: state tracks override the zone theme, exploration falls bac
   assert.equal(resolveBedKey('Z07', 'exploration'), 'ear');
   assert.equal(resolveBedKey('Z30', 'exploration'), 'security');
   assert.equal(resolveBedKey('Z01', 'exploration'), 'exploration');
+});
+
+test('BGM master volume defaults to 1, is persisted via getter, and clamps to 0..1', () => {
+  assert.equal(getBgmVolume(), 1);
+
+  setBgmVolume(0.5);
+  assert.equal(getBgmVolume(), 0.5);
+
+  setBgmVolume(2);
+  assert.equal(getBgmVolume(), 1);
+
+  setBgmVolume(-0.5);
+  assert.equal(getBgmVolume(), 0);
+
+  setBgmVolume(NaN);
+  assert.equal(getBgmVolume(), 1, 'non-finite volume falls back to 1');
+
+  setBgmVolume(0);
+  assert.equal(getBgmVolume(), 0, 'volume 0 represents a muted master');
+});
+
+test('volume changes do not alter the 14-item preload manifest', () => {
+  setBgmVolume(0.3);
+  assert.equal(getAudioAssetCount(), 14);
+  assert.equal(allAudioUrls().length, 14);
+  setBgmVolume(1);
 });
