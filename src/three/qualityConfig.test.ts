@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { ZoneId } from '../data/laboratoryData';
 import {
   QUALITY_ORDER,
   QUALITY_PROFILES,
@@ -7,6 +8,8 @@ import {
   getQualityProfile,
   getZoneDetailBudget,
   getZoneNarrativeProfile,
+  isSoftwareGlRendererName,
+  resolveRendererDegradation,
 } from './qualityConfig.ts';
 
 test('QUALITY_ORDER defines standard, high, and ultra in monotonically increasing fidelity', () => {
@@ -53,6 +56,105 @@ test('detectRecommendedQuality selects standard on mobile/small viewports and hi
       hardwareConcurrency: 8,
     }),
     'high',
+  );
+});
+
+test('standard tier gates off volumetric light shafts across regular rooms while high/ultra enable them', () => {
+  for (const zoneId of ['Z01', 'Z02', 'Z07', 'Z16', 'Z23'] as ZoneId[]) {
+    assert.equal(getZoneDetailBudget(zoneId, 'F0', 'standard').volumetricShafts, 0);
+    assert.ok(getZoneDetailBudget(zoneId, 'F0', 'high').volumetricShafts >= 1, `${zoneId} high`);
+    assert.ok(getZoneDetailBudget(zoneId, 'F0', 'ultra').volumetricShafts >= 1, `${zoneId} ultra`);
+  }
+});
+
+test('detail budgets stay within sane caps for the largest model preset and quality tier', () => {
+  for (const quality of ['standard', 'high', 'ultra'] as const) {
+    const budget = getZoneDetailBudget('Z16', 'C', quality);
+    assert.ok(budget.extraPapers <= 160, 'paper prop cap');
+    assert.ok(budget.puddles <= 8, 'puddle cap');
+    assert.ok(budget.danglingCableBundles <= 8, 'cable bundle cap');
+  }
+});
+
+test('getZoneNarrativeProfile maps representative zones to their expected room archetypes', () => {
+  assert.equal(getZoneNarrativeProfile('Z01'), 'dorm');
+  assert.equal(getZoneNarrativeProfile('Z02'), 'corridor');
+  assert.equal(getZoneNarrativeProfile('Z03'), 'stair_shaft');
+  assert.equal(getZoneNarrativeProfile('Z07'), 'archive');
+  assert.equal(getZoneNarrativeProfile('Z16'), 'lab');
+  assert.equal(getZoneNarrativeProfile('Z30'), 'model_pack');
+});
+
+test('stairwell and model-pack zones keep zero clutter at every quality tier', () => {
+  for (const zoneId of ['Z03', 'Z30', 'Z35'] as ZoneId[]) {
+    for (const quality of ['standard', 'high', 'ultra'] as const) {
+      const budget = getZoneDetailBudget(zoneId, 'F0', quality);
+      assert.equal(budget.includeBaseboards, false);
+      assert.equal(budget.fileClusters, 0);
+      assert.equal(budget.workstations, 0);
+      assert.equal(budget.fireStations, 0);
+    }
+  }
+});
+
+test('isSoftwareGlRendererName detects software rasterizer names and ignores real GPUs', () => {
+  assert.equal(isSoftwareGlRendererName('Google SwiftShader'), true);
+  assert.equal(isSoftwareGlRendererName('llvmpipe (LLVM 15.0, 256 pixels)'), true);
+  assert.equal(isSoftwareGlRendererName('Software Renderer'), true);
+  assert.equal(isSoftwareGlRendererName('Basic Render'), true);
+  assert.equal(isSoftwareGlRendererName('NVIDIA GeForce RTX 4090'), false);
+  assert.equal(isSoftwareGlRendererName('Apple M3 Pro'), false);
+  assert.equal(isSoftwareGlRendererName(''), false);
+});
+
+test('resolveRendererDegradation falls back to a conservative profile on software GL', () => {
+  const p = resolveRendererDegradation({
+    isSoftwareGl: true,
+    devicePixelRatio: 3,
+    pixelRatioCap: 2,
+    enableShadows: true,
+    enablePostProcessing: true,
+  });
+  assert.equal(p.pixelRatio, 1);
+  assert.equal(p.shadowsEnabled, false);
+  assert.equal(p.postProcessingEnabled, false);
+  assert.equal(p.dampingEnabled, false);
+});
+
+test('resolveRendererDegradation preserves quality switches on real GPUs and clamps pixel ratio', () => {
+  const p = resolveRendererDegradation({
+    isSoftwareGl: false,
+    devicePixelRatio: 3,
+    pixelRatioCap: 1.75,
+    enableShadows: true,
+    enablePostProcessing: false,
+  });
+  assert.equal(p.pixelRatio, 1.75);
+  assert.equal(p.shadowsEnabled, true);
+  assert.equal(p.postProcessingEnabled, false);
+  assert.equal(p.dampingEnabled, true);
+
+  // Non-finite DPR / cap fall back to a safe 1:1 ratio
+  const q = resolveRendererDegradation({
+    isSoftwareGl: false,
+    devicePixelRatio: NaN,
+    pixelRatioCap: NaN,
+    enableShadows: false,
+    enablePostProcessing: true,
+  });
+  assert.equal(q.pixelRatio, 1);
+  assert.equal(q.shadowsEnabled, false);
+  assert.equal(q.postProcessingEnabled, true);
+});
+
+test('detectRecommendedQuality falls back to standard on weak cores and small screens', () => {
+  assert.equal(
+    detectRecommendedQuality({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', viewportWidth: 1440, hardwareConcurrency: 2 }),
+    'standard',
+  );
+  assert.equal(
+    detectRecommendedQuality({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', viewportWidth: 600, hardwareConcurrency: 8 }),
+    'standard',
   );
 });
 

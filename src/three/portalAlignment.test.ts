@@ -17,6 +17,7 @@ import {
   detectPortalThresholdCrossing,
   findMatchingReturnPortal,
   normalizeAngle,
+  oppositeCardinalSide,
   rotateVecY,
   transformPointToAdjacentLocal,
   transformPlayerAcrossPortal,
@@ -197,6 +198,33 @@ describe('portalAlignment rigid room-to-room connectivity', () => {
     // Built-in hysteresis: immediately after stepping through to Room B, should NOT bounce back to Room A
     const bounceCheck = detectPortalThresholdCrossing(afterState.x, afterState.z, [returnAp], PORTAL_CROSS_DEPTH);
     assert.equal(bounceCheck, null, 'threshold hysteresis prevents instant bounce-back');
+  });
+
+  it('oppositeCardinalSide pairs the four cardinal walls correctly', () => {
+    assert.equal(oppositeCardinalSide('north'), 'south');
+    assert.equal(oppositeCardinalSide('south'), 'north');
+    assert.equal(oppositeCardinalSide('east'), 'west');
+    assert.equal(oppositeCardinalSide('west'), 'east');
+  });
+
+  it('threshold crossing never triggers while the player is still inside the room on the inward side', () => {
+    const portalA = computeDoorPortalSpecs(ZONE_MAP.Z01, 'F0').find((p) => p.targetZone === 'Z02')!;
+    const ap: OpenDoorAperture = {
+      id: portalA.id,
+      side: portalA.side,
+      targetZone: portalA.targetZone,
+      wallPosition: portalA.wallPosition,
+      normal: portalA.normal,
+      width: portalA.width,
+      floorY: portalA.floorY,
+    };
+    // Inward side: outward depth is negative, so no crossing even laterally centered.
+    const inward = detectPortalThresholdCrossing(
+      ap.wallPosition[0],
+      ap.wallPosition[2] + 0.5,
+      [ap],
+    );
+    assert.equal(inward, null);
   });
 
   it('maps room-local wall positions to PlaneGeometry local horizontal U accurately for all 4 walls', () => {

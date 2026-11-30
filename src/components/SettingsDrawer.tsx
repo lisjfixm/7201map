@@ -32,6 +32,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     <div
       ref={rootRef}
       onClick={onClose}
+      tabIndex={-1}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"

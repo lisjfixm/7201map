@@ -41,13 +41,26 @@ export function createDoorAssembly(
   },
 ): THREE.Group {
   const group = new THREE.Group();
-  const w = Math.max(0.72, options.width ?? 0.95);
-  const h = Math.max(1.75, options.height ?? 2.1);
-  const frameThick = 0.075;
-  const frameDepth = 0.16;
-  const leafGapBottom = 0.02;
+  // Door leaf / frame geometry guards (metres). Minimums keep narrow corridor
+  // doors usable; defaults match the locked 0.95 × 2.1 m doorway spec.
+  const MIN_DOOR_WIDTH = 0.72;
+  const MIN_DOOR_HEIGHT = 1.75;
+  const DEFAULT_DOOR_WIDTH = 0.95;
+  const DEFAULT_DOOR_HEIGHT = 2.1;
+  const FRAME_THICKNESS = 0.075;
+  const FRAME_DEPTH = 0.16;
+  const LEAF_BOTTOM_GAP = 0.02;
+  const LEAF_THICKNESS = 0.056;
+  /** Sliding leaf rail offset on Z (m) so the leaf tracks the overhead rail face. */
+  const SLIDE_PIVOT_Z_OFFSET = 0.032;
+
+  const w = Math.max(MIN_DOOR_WIDTH, options.width ?? DEFAULT_DOOR_WIDTH);
+  const h = Math.max(MIN_DOOR_HEIGHT, options.height ?? DEFAULT_DOOR_HEIGHT);
+  const frameThick = FRAME_THICKNESS;
+  const frameDepth = FRAME_DEPTH;
+  const leafGapBottom = LEAF_BOTTOM_GAP;
   const leafH = h - leafGapBottom;
-  const leafThick = 0.056;
+  const leafThick = LEAF_THICKNESS;
   const motion: 'hinge' | 'slide' | 'doubleHinge' =
     options.style === 'sliding'
       ? 'slide'
@@ -232,7 +245,7 @@ export function createDoorAssembly(
   const pivot = new THREE.Group();
   pivot.userData.isDoorPivot = true;
   pivot.userData.baseAjarAngle = safeAjar;
-  pivot.position.set(-w / 2, leafGapBottom, motion === 'slide' ? 0.032 : 0);
+  pivot.position.set(-w / 2, leafGapBottom, motion === 'slide' ? SLIDE_PIVOT_Z_OFFSET : 0);
   if (safeAjar !== 0) pivot.rotation.y = safeAjar;
   group.add(pivot);
 

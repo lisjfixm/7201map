@@ -70,6 +70,11 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
       copyTimerRef.current = null;
       setCopied(false);
       setCopyFail(false);
+      setTab('prompt');
+      setLang('en');
+      setIncludeScale(true);
+      setIncludeSubConn(false);
+      setIncludeMaterials(true);
     }
   }, [open]);
 
@@ -141,6 +146,7 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
     <div
       ref={rootRef}
       onClick={onClose}
+      tabIndex={-1}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"

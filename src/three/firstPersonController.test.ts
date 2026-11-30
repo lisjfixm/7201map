@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ZONE_MAP } from '../data/laboratoryData';
+import { ZONE_MAP, getZoneScaledMetrics } from '../data/laboratoryData';
 import {
   BASE_LOOK_SENSITIVITY,
   CROUCH_EYE_HEIGHT,
   MAX_PITCH,
+  OBSTACLE_PLAYER_RADIUS,
   STANDING_EYE_HEIGHT,
   applyLookDelta,
   computeDoorPortalSpecs,
   computeRoomWalkBounds,
   computeYawPitchFromLook,
   findNearestPortalInReach,
+  resolveObstacleCollisions,
+  sampleFloorElevation,
   stepFirstPersonMotion,
   type FirstPersonState,
+  type ObstacleBox2D,
 } from './firstPersonController';
 
 function makeInitialState(overrides: Partial<FirstPersonState> = {}): FirstPersonState {
@@ -246,6 +250,84 @@ test('headBob enabled produces non-zero bob offsets during walking', () => {
     ).nextState;
   }
   assert.ok(state.bobOffsetY !== 0 || state.bobOffsetX !== 0, 'walking head-bob should apply offset');
+});
+
+test('applyLookDelta treats non-finite and negative sensitivity as a zero scale', () => {
+  const nan = applyLookDelta(0, 0, 100, -100, NaN);
+  assert.equal(nan.yaw, 0);
+  assert.equal(nan.pitch, 0);
+
+  const inf = applyLookDelta(0, 0, 100, -100, Infinity);
+  assert.equal(inf.yaw, 0);
+  assert.equal(inf.pitch, 0);
+
+  const neg = applyLookDelta(0, 0, 100, -100, -0.5);
+  assert.equal(neg.yaw, 0);
+  assert.equal(neg.pitch, 0);
+});
+
+test('resolveObstacleCollisions keeps the circle outside solid boxes and ejects interior spawns to the nearest face', () => {
+  const box: ObstacleBox2D = { id: 'cab', minX: -0.5, maxX: 0.5, minZ: -0.4, maxZ: 0.4 };
+
+  // Approaching from the south (+Z) gets pushed back to box.maxZ + radius.
+  const pushed = resolveObstacleCollisions(0, 0.6, [box]);
+  assert.ok(pushed.z >= box.maxZ + OBSTACLE_PLAYER_RADIUS - 1e-6, 'south approach must slide outside the box');
+
+  // A spawn with the center inside the box is ejected to an exterior face.
+  const ejected = resolveObstacleCollisions(0.4, 0.3, [box]);
+  const stillInside =
+    ejected.x > box.minX && ejected.x < box.maxX && ejected.z > box.minZ && ejected.z < box.maxZ;
+  assert.equal(stillInside, false, 'interior spawn must be pushed out of the box');
+
+  // No obstacles returns the input coordinates unchanged.
+  const free = resolveObstacleCollisions(1, 2, []);
+  assert.equal(free.x, 1);
+  assert.equal(free.z, 2);
+});
+
+test('sampleFloorElevation stays flat in ordinary rooms and climbs linearly along the stairwell', () => {
+  const flat = computeRoomWalkBounds(ZONE_MAP.Z01, 'F0');
+  assert.equal(sampleFloorElevation(0.3, 1.1, flat), 0);
+
+  const stair = computeRoomWalkBounds(ZONE_MAP.Z03, 'F0');
+  assert.equal(stair.isStairwell, true);
+  assert.equal(stair.stairTotalRise, 2.2);
+  assert.ok(Math.abs(sampleFloorElevation(0, stair.maxZ, stair)) < 1e-6, 'south end is base floor');
+  assert.ok(
+    Math.abs(sampleFloorElevation(0, stair.minZ, stair) - stair.stairTotalRise) < 1e-6,
+    'north end is full rise',
+  );
+  const mid = sampleFloorElevation(0, (stair.maxZ + stair.minZ) / 2, stair);
+  assert.ok(Math.abs(mid - stair.stairTotalRise / 2) < 1e-6, 'middle is half rise');
+});
+
+test('computeRoomWalkBounds insets walls by player radius and tracks stair rise per scale preset', () => {
+  const b = computeRoomWalkBounds(ZONE_MAP.Z02, 'F0');
+  const m = getZoneScaledMetrics(ZONE_MAP.Z02, 'F0');
+  assert.ok(b.maxX <= m.width * 0.5, 'east/west inset from room half-width');
+  assert.ok(b.maxZ <= m.depth * 0.5, 'north/south inset from room half-depth');
+
+  assert.equal(computeRoomWalkBounds(ZONE_MAP.Z03, 'A').stairTotalRise, 4.2);
+  assert.equal(computeRoomWalkBounds(ZONE_MAP.Z03, 'B').stairTotalRise, 8.4);
+  assert.equal(computeRoomWalkBounds(ZONE_MAP.Z02, 'C').stairTotalRise, 0);
+});
+
+test('clampToWalkBounds keeps the player out of solid obstacle boxes even when pushed toward them', () => {
+  const bounds = computeRoomWalkBounds(ZONE_MAP.Z02, 'F0');
+  const obs: ObstacleBox2D = { id: 'desk', minX: -0.6, maxX: 0.6, minZ: 0.2, maxZ: 0.8 };
+  let state = makeInitialState({ x: 0, z: bounds.minZ, yaw: 0 });
+  for (let i = 0; i < 60; i++) {
+    state = stepFirstPersonMotion(
+      state,
+      { forward: 1, right: 0, sprint: false, crouch: false },
+      bounds,
+      0.05,
+      [],
+      [obs],
+    ).nextState;
+  }
+  const inside = state.x > obs.minX && state.x < obs.maxX && state.z > obs.minZ && state.z < obs.maxZ;
+  assert.equal(inside, false, 'player must never end up inside the obstacle AABB');
 });
 
 test('zero input yields zero speed and over-diagonal input stays within walk speed', () => {

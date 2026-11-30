@@ -8,10 +8,17 @@ import {
   getMainlineEnhancementState,
   interactWithPuzzleNode,
   loadSaveStateFromStorage,
+  normalizeSaveState,
   persistSaveState,
   type LabSaveState,
 } from './puzzleEngine.ts';
-import { PUZZLE_DEFINITIONS, PUZZLE_ORDER, type PuzzleId } from './puzzleData.ts';
+import {
+  CLUE_DOCUMENTS,
+  CLUE_MAP,
+  PUZZLE_DEFINITIONS,
+  PUZZLE_ORDER,
+  type PuzzleId,
+} from './puzzleData.ts';
 
 function collectMany(state: LabSaveState, clueIds: string[]): LabSaveState {
   return clueIds.reduce<LabSaveState>(
@@ -169,6 +176,29 @@ test('Z28 badge panel follows left -> mid -> right and auto-grants the manuscrip
   assert.ok(state.filesCollected.includes('DOC-28-MANUSCRIPT'));
 });
 
+test('every prerequisite and listed clue references an existing document', () => {
+  const known = new Set(CLUE_DOCUMENTS.map((d) => d.id));
+  for (const [puzzleId, def] of Object.entries(PUZZLE_DEFINITIONS)) {
+    for (const ref of [...(def.requiresClueIds ?? []), ...def.clueIds]) {
+      assert.ok(known.has(ref), `${puzzleId} references missing clue ${ref}`);
+      assert.ok(CLUE_MAP[ref], `${puzzleId} clue ${ref} missing from CLUE_MAP`);
+    }
+  }
+});
+
+test('reward grant clues are real documents and no prerequisite is a reward-only dead end', () => {
+  const reward: Partial<Record<PuzzleId, string>> = {
+    Z23: 'DOC-23-DOSSIER',
+    Z24: 'DOC-24-CABLE',
+    Z28: 'DOC-28-MANUSCRIPT',
+  };
+  for (const clueId of Object.values(reward)) {
+    assert.ok(CLUE_MAP[clueId], `reward ${clueId} exists`);
+  }
+  // Z29 prerequisites resolve without a self-referential deadlock.
+  assert.deepEqual(PUZZLE_DEFINITIONS.Z29.requiresClueIds, ['DOC-28-MANUSCRIPT', 'DOC-20-LASTWORDS']);
+});
+
 test('rewardGrantMap covers the three room-specific reward documents', () => {
   const expected: Partial<Record<PuzzleId, string>> = {
     Z23: 'DOC-23-DOSSIER',
@@ -295,6 +325,51 @@ test('persistSaveState then loadSaveStateFromStorage round-trips a valid save', 
   assert.deepEqual(restored.heardMonologues, ['mono_02_corridor_z02']);
   assert.equal(restored.gameLang, 'en');
   restoreWindow();
+});
+
+test('normalizeSaveState validates the saved loop level range and drops invalid values', () => {
+  const good = normalizeSaveState({ loopLevel: 3 });
+  assert.equal(good.loopLevel, 3);
+
+  const tooLow = normalizeSaveState({ loopLevel: 0 });
+  assert.equal(tooLow.loopLevel, undefined);
+
+  const tooHigh = normalizeSaveState({ loopLevel: 6 });
+  assert.equal(tooHigh.loopLevel, undefined);
+
+  const nonInteger = normalizeSaveState({ loopLevel: 2.5 });
+  assert.equal(nonInteger.loopLevel, undefined);
+
+  const nonNumber = normalizeSaveState({ loopLevel: 'four' });
+  assert.equal(nonNumber.loopLevel, undefined);
+
+  const fresh = normalizeSaveState({});
+  assert.equal(fresh.loopLevel, undefined);
+});
+
+test('normalizeSaveState keeps a valid zoneId and drops unknown / non-string / missing ones', () => {
+  // A known zone id is preserved on the output state.
+  const good = normalizeSaveState({ zoneId: 'Z22' });
+  assert.equal(good.zoneId, 'Z22');
+
+  // Unknown zone code is discarded; the output carries no zoneId field.
+  const unknown = normalizeSaveState({ zoneId: 'Z99' });
+  assert.equal('zoneId' in unknown, false);
+
+  // Non-string values are discarded as well.
+  const numeric = normalizeSaveState({ zoneId: 123 });
+  assert.equal('zoneId' in numeric, false);
+  const nullish = normalizeSaveState({ zoneId: null });
+  assert.equal('zoneId' in nullish, false);
+
+  // A legacy / fresh save without the field must not synthesize one.
+  const fresh = normalizeSaveState({});
+  assert.equal('zoneId' in fresh, false);
+
+  // Unknown keys alongside a valid zoneId are still dropped.
+  const mixed = normalizeSaveState({ zoneId: 'Z30', bogusKey: 'x' });
+  assert.equal(mixed.zoneId, 'Z30');
+  assert.equal('bogusKey' in mixed, false);
 });
 
 test('gated puzzle returns locked without prerequisite clues and leaves state unchanged', () => {

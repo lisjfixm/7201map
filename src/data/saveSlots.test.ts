@@ -106,6 +106,76 @@ test('malformed JSON returns an empty slot list', () => {
   restoreWindow();
 });
 
+test('a malformed entry (non-numeric slotId) is not persisted as a slot', () => {
+  stubStorage({});
+  persistSaveSlot({
+    slotId: 'not-a-number' as unknown as number,
+    label: 'bad',
+    updatedAt: 1,
+    state: createInitialSaveState(),
+  });
+  assert.deepEqual(loadSaveSlots(), []);
+});
+
+test('a fractional / negative / non-integer slotId is dropped rather than persisted', () => {
+  stubStorage({});
+  persistSaveSlot({
+    slotId: 1.5,
+    label: 'fractional',
+    updatedAt: 1,
+    state: createInitialSaveState(),
+  });
+  persistSaveSlot({
+    slotId: -3,
+    label: 'negative',
+    updatedAt: 1,
+    state: createInitialSaveState(),
+  });
+  persistSaveSlot({
+    slotId: Infinity,
+    label: 'infinite',
+    updatedAt: 1,
+    state: createInitialSaveState(),
+  });
+  assert.deepEqual(loadSaveSlots(), []);
+  restoreWindow();
+});
+
+test('whitespace-only label falls back to the default name and illegal updatedAt is replaced', () => {
+  stubStorage({});
+  persistSaveSlot({
+    slotId: 0,
+    label: '   ',
+    updatedAt: NaN,
+    state: createInitialSaveState(),
+  });
+  const slots = loadSaveSlots();
+  assert.equal(slots.length, 1);
+  assert.equal(slots[0].label, '存檔 1');
+  assert.ok(Number.isFinite(slots[0].updatedAt) && slots[0].updatedAt > 0);
+  restoreWindow();
+});
+
+test('legacy migration filters partially corrupted entries when importing', () => {
+  stubStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      puzzlesSolved: ['Z22', 'BOGUS', 9],
+      filesCollected: ['DOC-01-DIARY', false],
+      puzzleStepProgress: { Z22: ['Z22-valve-red'], Z25: 'not-an-array' },
+      e5BackupCable: 'yes',
+      gameLang: 'fr',
+      heardMonologues: ['m1', 4],
+    }),
+  });
+  const migrated = migrateLegacySave();
+  assert.equal(migrated.length, 1);
+  assert.deepEqual(migrated[0].state.puzzlesSolved, ['Z22']);
+  assert.deepEqual(migrated[0].state.filesCollected, ['DOC-01-DIARY']);
+  assert.deepEqual(migrated[0].state.puzzleStepProgress.Z22, ['Z22-valve-red']);
+  assert.equal(migrated[0].state.gameLang, 'cn');
+  restoreWindow();
+});
+
 test('malformed entries are dropped and invalid puzzle ids are filtered', () => {
   stubStorage({
     [SLOTS_KEY]: JSON.stringify({

@@ -44,7 +44,6 @@ import {
   setBgmVolume,
   type BgmState,
 } from './three/bgmManager';
-import { setCassetteVolume } from './three/cassettePlayers';
 import {
   isTestMinimapEnabled,
   type MinimapPlayerPose,
@@ -70,11 +69,15 @@ import { PromptAuditModal } from './components/PromptAuditModal';
 import { PuzzleHudDrawer } from './components/PuzzleHudDrawer';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { SaveProgressDrawer } from './components/SaveProgressDrawer';
+import { resolveSavedZoneId } from './components/saveZone';
 
 interface PuzzleToast {
   message: string;
   tone: 'info' | 'success' | 'error';
 }
+
+/** Save-state shape widened with the optional persisted zone id (data layer validates it). */
+type SaveStateWithZone = LabSaveState & { zoneId?: string };
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -154,6 +157,8 @@ export default function App() {
   saveStateRef.current = saveState;
   const loopLevelRef = useRef(loopLevel);
   loopLevelRef.current = loopLevel;
+  const zoneIdRef = useRef(zoneId);
+  zoneIdRef.current = zoneId;
   const playModeRef = useRef(playMode);
   playModeRef.current = playMode;
   const settingsRef = useRef(settings);
@@ -186,7 +191,9 @@ export default function App() {
     engine?.setLookSensitivity(s.touchSensitivity, 'touch');
     engine?.setSfxVolume(s.sfxVolume);
     setBgmVolume(s.bgmVolume);
-    setCassetteVolume(s.sfxVolume);
+    // Keep the cassette volume setter out of the eager three.js graph: the
+    // module lands in the deferred engine chunk and applies on first load.
+    void import('./three/cassettePlayers').then((m) => m.setCassetteVolume(s.sfxVolume));
   }, []);
 
   const updateSettings = useCallback(
@@ -210,7 +217,27 @@ export default function App() {
 
   const handleLoadSlot = useCallback(
     (entry: SaveSlotEntry) => {
-      commitSaveState(entry.state);
+      // Restore the persisted zone id into the saved state only; do not force
+      // a `loadZone` switch here, so play/studio view state is not displaced.
+      const savedZone = resolveSavedZoneId((entry.state as SaveStateWithZone).zoneId);
+      const restored: LabSaveState = savedZone
+        ? ({ ...entry.state, zoneId: savedZone } as LabSaveState)
+        : entry.state;
+      commitSaveState(restored);
+      // Clear transient run-time residue that does not belong to the saved state.
+      setE1CountdownSec(null);
+      if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
+      monoTimerRef.current = null;
+      setMonoCaption(null);
+      // Restore the saved loop level (週目) when present; otherwise keep the current one.
+      const savedLoop = entry.state.loopLevel;
+      if (typeof savedLoop === 'number' && savedLoop >= 1 && savedLoop <= 5) {
+        setLoopLevel(savedLoop);
+        engineRef.current?.setLoopLevel(savedLoop);
+      }
+      // Align the engine's active language with the loaded save (syncSaveState
+      // refreshes puzzle state; this also resets any playing cassette).
+      engineRef.current?.setGameLang(entry.state.gameLang);
       refreshSlots();
       showToast(`已載入存檔「${entry.label}」`, 'success');
     },
@@ -221,7 +248,12 @@ export default function App() {
     (slotId: number) => {
       const existing = slots.find((s) => s.slotId === slotId);
       if (!existing) return;
-      persistSaveSlot({ ...existing, updatedAt: Date.now(), state: saveStateRef.current });
+      const stamped = {
+        ...saveStateRef.current,
+        loopLevel: loopLevelRef.current,
+        zoneId: zoneIdRef.current,
+      } as LabSaveState;
+      persistSaveSlot({ ...existing, updatedAt: Date.now(), state: stamped });
       refreshSlots();
       showToast(`已覆蓋存檔「${existing.label}」`, 'info');
     },
@@ -230,7 +262,12 @@ export default function App() {
 
   const handleSaveNewSlot = useCallback(() => {
     const label = `存檔 ${slots.length + 1}（第 ${loopLevelRef.current} 週目）`;
-    createSaveSlot(saveStateRef.current, label);
+    const stamped = {
+      ...saveStateRef.current,
+      loopLevel: loopLevelRef.current,
+      zoneId: zoneIdRef.current,
+    } as LabSaveState;
+    createSaveSlot(stamped, label);
     refreshSlots();
     showToast('已寫入新存檔槽', 'success');
   }, [slots.length, refreshSlots, showToast]);
@@ -425,10 +462,16 @@ export default function App() {
     engineRef.current?.setScalePreset(nextScale, 'main');
   }, []);
 
-  const handleSelectQuality = useCallback((nextQuality: QualityPreset) => {
-    setQualityPreset(nextQuality);
-    engineRef.current?.setQualityPreset(nextQuality);
-  }, []);
+  const handleSelectQuality = useCallback(
+    (nextQuality: QualityPreset) => {
+      updateSettings({ quality: nextQuality });
+    },
+    [updateSettings],
+  );
+
+  const handleToggleFilmFilter = useCallback(() => {
+    updateSettings({ filmFilter: !settingsRef.current.filmFilter });
+  }, [updateSettings]);
 
   const handleSelectSubArea = useCallback(
     (sub: SubAreaSpec | null) => {
@@ -493,6 +536,8 @@ export default function App() {
     setMaterialsOpen(false);
     setAuditOpen(false);
     setPuzzlesOpen(false);
+    setSettingsOpen(false);
+    setSaveOpen(false);
     setActiveSubArea(null);
     setCrouching(false);
     setSprintLocked(false);
@@ -581,6 +626,8 @@ export default function App() {
     setMaterialsOpen(false);
     setAuditOpen(false);
     setPuzzlesOpen(false);
+    setSettingsOpen(false);
+    setSaveOpen(false);
     setActiveSubArea(null);
     setCrouching(false);
     setSprintLocked(false);
@@ -913,10 +960,14 @@ export default function App() {
           engineRef.current?.releasePointerLock();
           setMaterialsOpen(false);
           setAuditOpen(false);
+          setSettingsOpen(false);
+          setSaveOpen(false);
           setPuzzlesOpen((v) => !v);
         } else if (e.key === 'Escape') {
           setMaterialsOpen(false);
           setAuditOpen(false);
+          setSettingsOpen(false);
+          setSaveOpen(false);
           setPuzzlesOpen(false);
         }
         return;
@@ -927,6 +978,8 @@ export default function App() {
       } else if (e.key === 'p' || e.key === 'P') {
         setMaterialsOpen(false);
         setAuditOpen(false);
+        setSettingsOpen(false);
+        setSaveOpen(false);
         setPuzzlesOpen((v) => !v);
       } else if (e.key === '1') {
         handleSelectCamera('main');
@@ -945,6 +998,8 @@ export default function App() {
       } else if (e.key === 'Escape') {
         setMaterialsOpen(false);
         setAuditOpen(false);
+        setSettingsOpen(false);
+        setSaveOpen(false);
         setPuzzlesOpen(false);
       }
     };
@@ -1185,6 +1240,8 @@ export default function App() {
             engineRef.current?.releasePointerLock();
             setMaterialsOpen(false);
             setAuditOpen(false);
+            setSettingsOpen(false);
+            setSaveOpen(false);
             setPuzzlesOpen((v) => !v);
           }}
           onInteract={handleCrosshairInteract}
@@ -1219,11 +1276,13 @@ export default function App() {
           onSelectSubArea={handleSelectSubArea}
           onSelectCamera={handleSelectCamera}
           onSelectLoop={handleSelectLoop}
-          onToggleFilmFilter={() => setFilmFilter((v) => !v)}
+          onToggleFilmFilter={handleToggleFilmFilter}
           onSelectLang={handleSelectLang}
           onOpenPuzzles={() => {
             setMaterialsOpen(false);
             setAuditOpen(false);
+            setSettingsOpen(false);
+            setSaveOpen(false);
             setPuzzlesOpen((v) => !v);
           }}
           onOpenMaterials={() => {

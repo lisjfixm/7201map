@@ -32,7 +32,13 @@ interface SlotStore {
 function normalizeEntry(entry: unknown): SaveSlotEntry | null {
   if (!entry || typeof entry !== 'object') return null;
   const e = entry as Record<string, unknown>;
-  if (typeof e.slotId !== 'number' || !Number.isFinite(e.slotId) || e.slotId < 0) return null;
+  if (
+    typeof e.slotId !== 'number' ||
+    !Number.isFinite(e.slotId) ||
+    !Number.isInteger(e.slotId) ||
+    e.slotId < 0
+  )
+    return null;
   const label = typeof e.label === 'string' && e.label.trim() ? e.label : `存檔 ${e.slotId + 1}`;
   const updatedAt =
     typeof e.updatedAt === 'number' && Number.isFinite(e.updatedAt) ? e.updatedAt : Date.now();
@@ -73,15 +79,11 @@ export function loadSaveSlots(): SaveSlotEntry[] {
   return readStore().slots;
 }
 
-/** Upsert a slot by `slotId`; duplicate ids overwrite the existing entry. */
+/** Upsert a slot by `slotId`; duplicate ids overwrite the existing entry. Malformed entries are dropped rather than persisted. */
 export function persistSaveSlot(entry: SaveSlotEntry): void {
+  const normalized = normalizeEntry(entry);
+  if (!normalized) return;
   const store = readStore();
-  const normalized = normalizeEntry(entry) ?? {
-    slotId: entry.slotId,
-    label: entry.label,
-    updatedAt: entry.updatedAt,
-    state: normalizeSaveState(entry.state),
-  };
   const idx = store.slots.findIndex((s) => s.slotId === normalized.slotId);
   if (idx >= 0) store.slots[idx] = normalized;
   else store.slots.push(normalized);

@@ -115,6 +115,68 @@ export function getQualityProfile(preset: QualityPreset): QualityProfile {
 }
 
 /**
+ * Renderer names reported by WebGL debug info that describe a software
+ * rasterizer (SwiftShader / llvmpipe / Basic Render …). Matched case-insensitively.
+ */
+const SOFTWARE_GL_RENDERER_PATTERN = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i;
+
+/**
+ * Pure check: does the reported GL renderer name describe a software rasterizer?
+ * Kept free of any GL context so it can be unit-tested headless.
+ */
+export function isSoftwareGlRendererName(gpuName: string): boolean {
+  if (!gpuName) return false;
+  return SOFTWARE_GL_RENDERER_PATTERN.test(gpuName);
+}
+
+/**
+ * Resolved renderer switches after capability degradation.
+ */
+export interface RendererDegradationProfile {
+  /** Clamped pixel ratio actually applied to the renderer. */
+  pixelRatio: number;
+  /** Real-time shadow maps enabled after degradation. */
+  shadowsEnabled: boolean;
+  /** Post-processing composer (bloom + output pass) enabled after degradation. */
+  postProcessingEnabled: boolean;
+  /** OrbitControls damping enabled after degradation. */
+  dampingEnabled: boolean;
+}
+
+/**
+ * Pure capability→profile resolver. A software GL context falls back to a
+ * conservative fixed-ratio, shadow-free, post-free, non-damped profile so old
+ * devices stay fluid; real GPU contexts keep the requested quality switches.
+ * Non-finite / non-positive inputs are clamped to safe defaults.
+ */
+export function resolveRendererDegradation(params: {
+  isSoftwareGl: boolean;
+  devicePixelRatio: number;
+  pixelRatioCap: number;
+  enableShadows: boolean;
+  enablePostProcessing: boolean;
+}): RendererDegradationProfile {
+  const dpr =
+    Number.isFinite(params.devicePixelRatio) && params.devicePixelRatio > 0 ? params.devicePixelRatio : 1;
+  const cap =
+    Number.isFinite(params.pixelRatioCap) && params.pixelRatioCap > 0 ? params.pixelRatioCap : 1;
+  if (params.isSoftwareGl) {
+    return {
+      pixelRatio: 1,
+      shadowsEnabled: false,
+      postProcessingEnabled: false,
+      dampingEnabled: false,
+    };
+  }
+  return {
+    pixelRatio: Math.min(dpr, cap),
+    shadowsEnabled: params.enableShadows,
+    postProcessingEnabled: params.enablePostProcessing,
+    dampingEnabled: true,
+  };
+}
+
+/**
  * Recommends an initial quality tier based on viewport and device traits so mobile stays fluid
  * while desktop immediately showcases high-density PBR realism.
  */

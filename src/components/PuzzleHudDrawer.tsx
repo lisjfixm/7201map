@@ -158,7 +158,10 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
   return (
     <aside
       ref={rootRef}
+      role="dialog"
+      aria-modal="true"
       aria-label="解謎進度與線索卷宗"
+      tabIndex={-1}
       className="fixed top-0 right-0 bottom-0 w-full max-w-[430px] z-30 studio-panel border-l border-white/[0.1] flex flex-col animate-drawer-in"
     >
       {/* Editorial Dossier Header */}

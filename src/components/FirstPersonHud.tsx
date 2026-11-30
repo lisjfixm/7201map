@@ -15,6 +15,7 @@ import {
   IconSprint,
 } from './Icons';
 import { ZoneMinimapOverlay } from './ZoneMinimapOverlay';
+import { detectTouchLayout } from './touchLayout';
 
 interface FirstPersonHudProps {
   flashlightOn: boolean;
@@ -46,14 +47,15 @@ const SPRINT_THRESHOLD = 0.82;
 
 function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean; isPortrait: boolean } {
   const detect = () => {
-    if (typeof window === 'undefined') return { isTouchHud: false, isCompactLandscape: false, isPortrait: false };
-    // Coarse pointer is the primary signal; a very short viewport is only a fallback.
-    // Narrow width alone must not turn a desktop narrow window into the touch HUD.
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const isTouch = coarse || window.innerHeight <= 540;
-    const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 540;
-    const isPortrait = window.innerWidth < window.innerHeight;
-    return { isTouchHud: isTouch, isCompactLandscape: isLandscape, isPortrait };
+    if (typeof window === 'undefined') {
+      return { isTouchHud: false, isCompactLandscape: false, isPortrait: false };
+    }
+    // Coarse pointer is the primary signal; a short viewport is only a fallback.
+    return detectTouchLayout({
+      coarse: window.matchMedia('(pointer: coarse)').matches,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
   };
 
   const [layout, setLayout] = useState(detect);

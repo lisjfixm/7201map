@@ -18,6 +18,8 @@ import type { CassetteTapeTarget } from './builders/types';
 
 const audioElements = new Map<string, HTMLAudioElement>();
 const endedHandlers = new Map<string, () => void>();
+/** Per-element `ended` listener references, kept so release can detach them. */
+const endedListeners = new Map<string, () => void>();
 
 /** Cassette element base volume. */
 const CASSETTE_BASE_VOLUME = 0.66;
@@ -54,9 +56,11 @@ function getAudioElement(url: string): HTMLAudioElement | null {
     el.loop = false;
     el.volume = CASSETTE_BASE_VOLUME * cassetteMasterVolume;
     el.preload = 'auto';
-    el.addEventListener('ended', () => {
+    const onEnded = () => {
       endedHandlers.get(url)?.();
-    });
+    };
+    endedListeners.set(url, onEnded);
+    el.addEventListener('ended', onEnded);
     audioElements.set(url, el);
   }
   return el;
@@ -88,6 +92,26 @@ export function stopAllCassettes(): void {
     el.currentTime = 0;
   }
   endedHandlers.clear();
+}
+
+/**
+ * Explicit release of every cassette audio element (engine dispose).
+ *
+ * Stops playback and resets position, removes the `ended` listeners, and clears
+ * both the handler and element maps; the elements themselves are handed to GC.
+ * `stopAllCassettes()` keeps its pause-only semantics for zone transitions, so
+ * its elements and listeners stay warm for the next replay.
+ */
+export function releaseAllCassettes(): void {
+  for (const [url, el] of audioElements) {
+    const listener = endedListeners.get(url);
+    if (listener) el.removeEventListener('ended', listener);
+    el.pause();
+    el.currentTime = 0;
+  }
+  endedListeners.clear();
+  endedHandlers.clear();
+  audioElements.clear();
 }
 
 function enableInteractiveLayerRecursive(obj: THREE.Object3D): void {

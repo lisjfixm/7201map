@@ -9,8 +9,14 @@ let sharedAudioCtx: AudioContext | null = null;
 /** Master SFX volume multiplier (0..1); cassette tape playback is handled separately. */
 let sfxVolume = 1;
 
+/** Current SFX master volume (0..1), exposed for tests / settings sync. */
+export function getSfxVolume(): number {
+  return sfxVolume;
+}
+
 export function setSfxVolume(v: number): void {
-  sfxVolume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  const next = typeof v === 'number' && Number.isFinite(v) ? v : 1;
+  sfxVolume = Math.max(0, Math.min(1, next));
 }
 
 // Shared white-noise buffers reused across footstep cues to avoid allocating a fresh

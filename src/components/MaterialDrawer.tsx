@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MATERIAL_CARDS, MATERIAL_PROMPTS_EN, type MaterialId } from '../data/laboratoryData';
-import { getMaterialCardPreviewUrl } from '../three/materials';
 import { IconCheck, IconClose, IconCopy } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -29,22 +28,43 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
     };
   }, []);
 
+  // Load the canvas preview helper on demand: the materials module also hosts
+  // the three.js material library, so keeping it out of the eager bundle lets
+  // the first paint skip the three.js vendor chunk.
+  const [previews, setPreviews] = useState<Record<MaterialId, string>>({} as Record<MaterialId, string>);
+
+  useEffect(() => {
+    if (!open) {
+      setPreviews({} as Record<MaterialId, string>);
+      return;
+    }
+    let cancelled = false;
+    void import('../three/materials')
+      .then((m) => {
+        if (cancelled) return;
+        const map = {} as Record<MaterialId, string>;
+        MATERIAL_CARDS.forEach((card) => {
+          map[card.id] = m.getMaterialCardPreviewUrl(card.id);
+        });
+        setPreviews(map);
+      })
+      .catch(() => {
+        // Previews are decorative; failure leaves the swatch tile empty.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) {
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
       setCopiedId(null);
       setCopyFailId(null);
+      setSelectedId('M01');
+      setPromptLang('en');
     }
-  }, [open]);
-
-  const previews = useMemo(() => {
-    if (!open) return {} as Record<MaterialId, string>;
-    const map = {} as Record<MaterialId, string>;
-    MATERIAL_CARDS.forEach((m) => {
-      map[m.id] = getMaterialCardPreviewUrl(m.id);
-    });
-    return map;
   }, [open]);
 
   if (!open) return null;
@@ -74,6 +94,7 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
     <div
       ref={rootRef}
       onClick={onClose}
+      tabIndex={-1}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"

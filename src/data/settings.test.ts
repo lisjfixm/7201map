@@ -60,6 +60,19 @@ test('volumes and sensitivities are clamped to their valid ranges', () => {
   assert.equal(s.touchSensitivity, 0.2);
 });
 
+test('non-object sources (null, number, string, array) degrade to defaults', () => {
+  for (const raw of [null, undefined, 5, 'str', [1, 2]]) {
+    assert.deepEqual(normalizeSettings(raw), defaultSettings(), `source ${JSON.stringify(raw)}`);
+  }
+});
+
+test('non-finite numbers fall back to the default instead of being clamped', () => {
+  const s = normalizeSettings({ bgmVolume: NaN, sfxVolume: Infinity, mouseSensitivity: NaN });
+  assert.equal(s.bgmVolume, 0.8);
+  assert.equal(s.sfxVolume, 0.8);
+  assert.equal(s.mouseSensitivity, 1);
+});
+
 test('illegal handedness falls back to right; invalid quality falls back to standard', () => {
   const s = normalizeSettings({ touchHandedness: 'north', quality: 'ultra-plus' });
   assert.equal(s.touchHandedness, 'right');

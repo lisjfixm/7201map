@@ -108,7 +108,7 @@ export function applyLookDelta(
   dy: number,
   sensitivity: number,
 ): { yaw: number; pitch: number } {
-  const s = Math.max(0, sensitivity);
+  const s = Number.isFinite(sensitivity) ? Math.max(0, sensitivity) : 0;
   return {
     yaw: yaw - dx * s,
     pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch - dy * s)),

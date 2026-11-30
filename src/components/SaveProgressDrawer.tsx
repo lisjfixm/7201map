@@ -8,6 +8,7 @@ import {
 import type { SaveSlotEntry } from '../data/saveSlots';
 import { IconCheck, IconClose, IconDocument, IconKey } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
+import { buildProgressRow } from './progress';
 
 interface SaveProgressDrawerProps {
   open: boolean;
@@ -48,9 +49,9 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
   const enh = getMainlineEnhancementState(saveState, loopLevel);
 
   const progressRows = [
-    { label: '主線謎題', done: saveState.puzzlesSolved.length, total: puzzleTotal },
-    { label: '線索卷宗', done: saveState.filesCollected.length, total: clueTotal },
-    { label: '內白獨白', done: saveState.heardMonologues.length, total: monologueTotal },
+    buildProgressRow('主線謎題', saveState.puzzlesSolved.length, puzzleTotal),
+    buildProgressRow('線索卷宗', saveState.filesCollected.length, clueTotal),
+    buildProgressRow('內白獨白', saveState.heardMonologues.length, monologueTotal),
   ];
 
   const endingFlags = [
@@ -66,6 +67,7 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
     <div
       ref={rootRef}
       onClick={onClose}
+      tabIndex={-1}
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
@@ -103,7 +105,7 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
           {/* Progress summary */}
           <section className="space-y-2.5">
             {progressRows.map((row) => {
-              const pct = row.total > 0 ? Math.round((row.done / row.total) * 100) : 0;
+              const pct = row.percent;
               return (
                 <div key={row.label} className="space-y-1.5">
                   <div className="flex items-baseline justify-between text-xs">

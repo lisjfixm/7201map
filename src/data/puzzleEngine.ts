@@ -5,6 +5,7 @@ import {
   type PuzzleId,
   type SoundCueType,
 } from './puzzleData';
+import { ZONE_MAP } from './laboratoryData';
 
 export type GameLang = 'cn' | 'en';
 
@@ -17,6 +18,10 @@ export interface LabSaveState {
   gameLang: GameLang;
   /** One-shot inner-monologue subtitles already shown this save */
   heardMonologues: string[];
+  /** Optional saved loop (週目) level, 1..5; absent on legacy / fresh saves. */
+  loopLevel?: number;
+  /** Optional saved zone (room) id the player occupied; absent on legacy / fresh saves. */
+  zoneId?: string;
 }
 
 export interface PuzzleInteractionResult {
@@ -104,6 +109,22 @@ export function normalizeSaveState(parsed: unknown): LabSaveState {
     ? source.heardMonologues.filter((id): id is string => typeof id === 'string')
     : [];
 
+  const loopLevel =
+    typeof source.loopLevel === 'number' &&
+    Number.isInteger(source.loopLevel) &&
+    source.loopLevel >= 1 &&
+    source.loopLevel <= 5
+      ? source.loopLevel
+      : undefined;
+
+  // Zone id must resolve to a known zone; anything else (missing, non-string,
+  // unknown code) is dropped rather than restored.
+  const validZoneIds = new Set<string>(Object.keys(ZONE_MAP));
+  const zoneId =
+    typeof source.zoneId === 'string' && validZoneIds.has(source.zoneId)
+      ? source.zoneId
+      : undefined;
+
   return {
     filesCollected,
     puzzlesSolved,
@@ -111,6 +132,8 @@ export function normalizeSaveState(parsed: unknown): LabSaveState {
     e5BackupCable: Boolean(source.e5BackupCable),
     gameLang: source.gameLang === 'en' ? 'en' : 'cn',
     heardMonologues,
+    ...(loopLevel !== undefined ? { loopLevel } : {}),
+    ...(zoneId !== undefined ? { zoneId } : {}),
   };
 }
 

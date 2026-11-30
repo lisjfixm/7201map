@@ -34,6 +34,92 @@ function enableInteractiveLayer(obj: THREE.Object3D) {
   obj.traverse((c) => c.layers.enable(1));
 }
 
+// --- Door motion clearance constants (metres / radians) ---------------------
+/** Hinge leaf resting ajar angle: always ≤ 0 so the leaf swings inward, never through the wall. */
+const HINGE_CLOSED_AJAR = 0;
+/** Single-leaf hinged open angle (~110°), inward swing. */
+const HINGE_OPEN_ANGLE = -1.92;
+/** Double-leaf primary open angle (~105°), counter-swinging inward. */
+const DOUBLE_HINGE_PRIMARY_OPEN = -1.84;
+/** Double-leaf secondary open angle (~105°), mirrored sign. */
+const DOUBLE_HINGE_SECONDARY_OPEN = 1.84;
+/** Sliding-door travel as a fraction of leaf width: lower guard bound. */
+const SLIDE_TRAVEL_MIN_RATIO = 0.72;
+/** Sliding-door travel as a fraction of leaf width: upper guard bound. */
+const SLIDE_TRAVEL_MAX_RATIO = 0.92;
+/** Default slide travel fraction used when a real wall span cannot be measured. */
+const SLIDE_TRAVEL_DEFAULT_RATIO = 0.88;
+/** Clearance margin (m) kept between the parked sliding leaf and the room wall corner. */
+const SLIDE_CORNER_CLEARANCE = 0.08;
+/** Door assembly offset from the wall plane along its normal (m). */
+const PORTAL_WALL_NORMAL_OFFSET = 0.03;
+
+/** Resolved guarded hinge angles for one door motion. */
+export interface HingeAngleSet {
+  closedAngle: number;
+  openAngle: number;
+  secondaryClosedAngle: number;
+  secondaryOpenAngle: number;
+}
+
+/**
+ * Resolves guarded hinge angles for a door motion. Hinge leaves always rest
+ * inward (closedAngle ≤ 0); open angles stay inside ±(π − ε) so a leaf can
+ * never rotate through its own frame or the opposite wall.
+ */
+export function resolveHingeAngles(
+  motion: 'hinge' | 'slide' | 'doubleHinge',
+  baseAjar: number,
+): HingeAngleSet {
+  const inward = Math.min(0, Number.isFinite(baseAjar) ? baseAjar : 0);
+  if (motion === 'doubleHinge') {
+    return {
+      closedAngle: inward,
+      openAngle: DOUBLE_HINGE_PRIMARY_OPEN,
+      secondaryClosedAngle: 0,
+      secondaryOpenAngle: DOUBLE_HINGE_SECONDARY_OPEN,
+    };
+  }
+  if (motion === 'hinge') {
+    return {
+      closedAngle: inward,
+      openAngle: HINGE_OPEN_ANGLE,
+      secondaryClosedAngle: 0,
+      secondaryOpenAngle: 0,
+    };
+  }
+  return { closedAngle: 0, openAngle: 0, secondaryClosedAngle: 0, secondaryOpenAngle: 0 };
+}
+
+/** Resolved sliding-door travel toward the chosen wall side. */
+export interface SlideTravel {
+  dir: 1 | -1;
+  /** Signed X displacement from closed to open pose, guaranteed inside available clearance. */
+  travel: number;
+}
+
+/**
+ * Resolves sliding-door travel toward whichever wall side has more room. The
+ * leaf may not park past the opposite corner: travel is clamped to
+ * `(clearance − cornerMargin)` and floored at zero when that side lacks room.
+ */
+export function resolveSlideTravel(params: {
+  doorWidth: number;
+  roomRight: number;
+  roomLeft: number;
+}): SlideTravel {
+  const { doorWidth, roomRight, roomLeft } = params;
+  const dir: 1 | -1 = roomRight >= roomLeft ? 1 : -1;
+  const sideClearance = dir > 0 ? roomRight : roomLeft;
+  const available = Math.max(0, sideClearance - doorWidth * 0.5 - SLIDE_CORNER_CLEARANCE);
+  const desired = THREE.MathUtils.clamp(
+    doorWidth * SLIDE_TRAVEL_DEFAULT_RATIO,
+    doorWidth * SLIDE_TRAVEL_MIN_RATIO,
+    doorWidth * SLIDE_TRAVEL_MAX_RATIO,
+  );
+  return { dir, travel: Math.min(desired, available) };
+}
+
 /**
  * Builds a PlaneGeometry segment covering `[u0, u1] x [v0, v1]` inside a wall of full size
  * `fullW x fullH` (centered at `(0, 0)`), remapping UVs proportionally so bricks, tiles,
@@ -332,8 +418,8 @@ export function buildConnectedRoomDoorways(
         spec.position[2] = best.worldPos.z;
       }
       // Seat matched door flush against the wall plane (3cm proud) so frame wraps the carved throat tightly
-      const targetPerpX = spec.wallPosition[0] + spec.normal[0] * 0.03;
-      const targetPerpZ = spec.wallPosition[2] + spec.normal[2] * 0.03;
+      const targetPerpX = spec.wallPosition[0] + spec.normal[0] * PORTAL_WALL_NORMAL_OFFSET;
+      const targetPerpZ = spec.wallPosition[2] + spec.normal[2] * PORTAL_WALL_NORMAL_OFFSET;
       if (best.group.parent === root) {
         best.group.position.set(targetPerpX, spec.floorY, targetPerpZ);
         best.group.rotation.y = Math.atan2(spec.normal[0], spec.normal[2]);
@@ -428,9 +514,9 @@ export function buildConnectedRoomDoorways(
         hasBlankPlaque: style !== 'sliding' && style !== 'doubleChoice',
       });
       spawned.position.set(
-        spec.wallPosition[0] + spec.normal[0] * 0.03,
+        spec.wallPosition[0] + spec.normal[0] * PORTAL_WALL_NORMAL_OFFSET,
         spec.floorY,
-        spec.wallPosition[2] + spec.normal[2] * 0.03,
+        spec.wallPosition[2] + spec.normal[2] * PORTAL_WALL_NORMAL_OFFSET,
       );
       spawned.rotation.y = Math.atan2(spec.normal[0], spec.normal[2]);
       root.add(spawned);
@@ -522,22 +608,22 @@ export function buildConnectedRoomDoorways(
     // Ensure initial ajar angle always swings inward (<= 0) so no door leaf clips through walls
     const rawAjar = Number(matched.pivot?.userData.baseAjarAngle) || 0;
     const baseAjar = matched.motion === 'hinge' ? -Math.abs(rawAjar) : 0;
+    const doorAngles = resolveHingeAngles(matched.motion, baseAjar);
     if (matched.pivot && matched.motion === 'hinge') {
-      matched.pivot.rotation.y = baseAjar;
+      matched.pivot.rotation.y = doorAngles.closedAngle;
     }
 
     // For sliding doors, choose slide direction toward whichever side of the wall has more clearance
     const doorW = Number(matched.group.userData.doorWidth) || spec.width;
     const closedSlideX = matched.pivot ? matched.pivot.position.x : -doorW * 0.5;
-    let openSlideX = closedSlideX + doorW * 0.88;
+    let openSlideX = closedSlideX + doorW * SLIDE_TRAVEL_DEFAULT_RATIO;
     if (matched.motion === 'slide') {
       const span = wallSpanBySide.get(spec.side) ?? 6;
       const localU = worldPointToWallLocalU(spec.side, spec.wallPosition);
       const roomRight = span * 0.5 - localU;
       const roomLeft = localU + span * 0.5;
-      const dir = roomRight >= roomLeft ? 1 : -1;
-      const maxSlide = Math.max(doorW * 0.72, Math.min(doorW * 0.92, (dir > 0 ? roomRight : roomLeft) - doorW * 0.5 - 0.08));
-      openSlideX = closedSlideX + dir * maxSlide;
+      const slide = resolveSlideTravel({ doorWidth: doorW, roomRight, roomLeft });
+      openSlideX = closedSlideX + slide.dir * slide.travel;
     }
 
     builtPortals.push({
@@ -561,11 +647,11 @@ export function buildConnectedRoomDoorways(
       doorMotion: matched.motion,
       isOpen: false,
       openProgress: 0,
-      closedAngle: baseAjar,
+      closedAngle: doorAngles.closedAngle,
       // Single hinged leaf swings wide open (~110 deg) cleanly inward; double leaves counter-swing ±105 deg!
-      openAngle: matched.motion === 'doubleHinge' ? -1.84 : -1.92,
-      secondaryClosedAngle: 0,
-      secondaryOpenAngle: 1.84,
+      openAngle: doorAngles.openAngle,
+      secondaryClosedAngle: doorAngles.secondaryClosedAngle,
+      secondaryOpenAngle: doorAngles.secondaryOpenAngle,
       closedSlideX,
       openSlideX,
     });

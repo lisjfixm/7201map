@@ -26,12 +26,19 @@ import type {
 } from './builders/types';
 import { getActiveZoneColliders, toggleArchiveCabinetTarget } from './archiveCabinets';
 import {
+  releaseAllCassettes,
   spinCassetteReels,
   stopAllCassettes,
   syncCassetteLamp,
   toggleCassettePlayer,
 } from './cassettePlayers';
-import { getQualityProfile, type QualityPreset } from './qualityConfig';
+import {
+  getQualityProfile,
+  isSoftwareGlRendererName,
+  resolveRendererDegradation,
+  type QualityPreset,
+  type QualityProfile,
+} from './qualityConfig';
 import type { GameLang, LabSaveState } from '../data/puzzleEngine';
 import {
   DOOR_WALL_THICKNESS,
@@ -93,7 +100,7 @@ function isSoftwareGlContext(gl: WebGLRenderingContext | WebGL2RenderingContext 
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) ?? '');
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return isSoftwareGlRendererName(gpu);
   } catch {
     return false;
   }
@@ -136,6 +143,15 @@ function createLabEnvironmentTexture(renderer: THREE.WebGLRenderer): THREE.Textu
   envScene.add(redCard);
 
   const envTex = pmrem.fromScene(envScene, 0.045).texture;
+  // Scene.dispose() only dispatches an event; inline geometries and materials
+  // are not freed, so traverse and release them after the PMREM bake.
+  envScene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) m?.dispose();
+    }
+  });
   envScene.dispose();
   pmrem.dispose();
   return envTex;
@@ -346,11 +362,19 @@ export class SceneEngine {
 
     this.isSoftwareGl = isSoftwareGlContext(this.renderer.getContext());
 
+    const degradation = resolveRendererDegradation({
+      isSoftwareGl: this.isSoftwareGl,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      pixelRatioCap: qp.pixelRatioCap,
+      enableShadows: qp.enableShadows,
+      enablePostProcessing: qp.enablePostProcessing,
+    });
+
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = qp.exposure;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, qp.pixelRatioCap));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && qp.enableShadows;
+    this.renderer.setPixelRatio(degradation.pixelRatio);
+    this.renderer.shadowMap.enabled = degradation.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
@@ -390,7 +414,7 @@ export class SceneEngine {
     this.camera.position.set(19, 17, 21);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.enableDamping = degradation.dampingEnabled;
     this.controls.dampingFactor = 0.07;
     this.controls.rotateSpeed = 0.72;
     this.controls.zoomSpeed = 0.85;
@@ -403,17 +427,7 @@ export class SceneEngine {
     // GPU-only PBR post-processing composer (with automatic safe fallback to direct renderer)
     if (!this.isSoftwareGl) {
       try {
-        this.composer = new EffectComposer(this.renderer);
-        this.composer.addPass(new RenderPass(this.scene, this.camera));
-        this.bloomPass = new UnrealBloomPass(
-          new THREE.Vector2(initW, initH),
-          qp.bloomStrength,
-          qp.bloomRadius,
-          qp.bloomThreshold,
-        );
-        this.bloomPass.enabled = qp.enablePostProcessing;
-        this.composer.addPass(this.bloomPass);
-        this.composer.addPass(new OutputPass());
+        this.composer = this.buildComposer(initW, initH, qp);
       } catch {
         this.composer?.dispose();
         this.composer = null;
@@ -493,6 +507,18 @@ export class SceneEngine {
     this.virtualMove.forward = 0;
     this.virtualMove.right = 0;
     this.virtualSprint = false;
+    // Release any held touch/mouse look pointer so an alt-tab or blur cannot
+    // leave a stale pointer id that would jump the camera on refocus.
+    if (this.activeLookPointerId !== null && this.renderer.domElement.hasPointerCapture(this.activeLookPointerId)) {
+      try {
+        this.renderer.domElement.releasePointerCapture(this.activeLookPointerId);
+      } catch {
+        // Capture may already have been released by the browser.
+      }
+    }
+    this.activeLookPointerId = null;
+    this.fpLastPointer.x = 0;
+    this.fpLastPointer.y = 0;
   }
 
   private handleWindowBlur = () => {
@@ -978,8 +1004,102 @@ export class SceneEngine {
     window.clearTimeout(this.frameId);
   };
 
+  /**
+   * Builds the GPU post-processing composer chain (RenderPass → bloom → OutputPass)
+   * for the given size and quality profile. Kept in one place so the constructor
+   * and the context-restore recovery path share the same wiring.
+   */
+  private buildComposer(w: number, h: number, qp: QualityProfile): EffectComposer | null {
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(w, h),
+      qp.bloomStrength,
+      qp.bloomRadius,
+      qp.bloomThreshold,
+    );
+    this.bloomPass.enabled = qp.enablePostProcessing;
+    composer.addPass(this.bloomPass);
+    composer.addPass(new OutputPass());
+    return composer;
+  }
+
+  /**
+   * Drops stale shadow render targets so they are re-created and re-rendered on
+   * the next shadow pass after a WebGL context restore.
+   */
+  private refreshShadowMapsAfterRestore() {
+    this.scene.traverse((obj) => {
+      if (
+        obj instanceof THREE.PointLight ||
+        obj instanceof THREE.SpotLight ||
+        obj instanceof THREE.DirectionalLight
+      ) {
+        if (obj.shadow.map) {
+          obj.shadow.map.dispose();
+          obj.shadow.map = null;
+        }
+      }
+    });
+  }
+
+  /**
+   * Conservative recovery after a `webglcontextrestored` event. GPU resources
+   * held by the old composer, passes and shadow maps are invalid once the
+   * context is lost, so we dispose them, rebuild the composer chain from the
+   * current size/quality profile, reset renderer/composer sizes and force the
+   * shadow maps to refresh. Any failure falls back to plain direct rendering so
+   * the animation loop never crashes.
+   */
+  private recoverFromContextRestored() {
+    if (this.disposed) return;
+    try {
+      // Release stale GPU targets and passes left over from the lost context.
+      this.bloomPass?.dispose();
+      this.composer?.dispose();
+      this.composer = null;
+      this.bloomPass = null;
+
+      const qp = getQualityProfile(this.currentQuality);
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
+
+      const degradation = resolveRendererDegradation({
+        isSoftwareGl: this.isSoftwareGl,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        pixelRatioCap: qp.pixelRatioCap,
+        enableShadows: qp.enableShadows,
+        enablePostProcessing: qp.enablePostProcessing,
+      });
+      this.renderer.setPixelRatio(degradation.pixelRatio);
+      this.renderer.shadowMap.enabled = degradation.shadowsEnabled;
+      this.controls.enableDamping = degradation.dampingEnabled;
+
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+
+      if (!this.isSoftwareGl) {
+        this.composer = this.buildComposer(w, h, qp);
+        if (this.composer) {
+          this.composer.setPixelRatio(degradation.pixelRatio);
+          this.composer.setSize(w, h);
+        }
+      }
+
+      this.refreshShadowMapsAfterRestore();
+    } catch {
+      // Recovery failed: keep the engine on direct renderer, composer cleared.
+      this.composer?.dispose();
+      this.composer = null;
+      this.bloomPass = null;
+    }
+  }
+
   private handleContextRestored = () => {
-    if (!this.disposed) this.startLoop();
+    if (this.disposed) return;
+    this.recoverFromContextRestored();
+    this.startLoop();
   };
 
   private disposeBuiltZone(built: BuiltZoneResult) {
@@ -1000,6 +1120,8 @@ export class SceneEngine {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
         obj.geometry.dispose();
         if (obj instanceof THREE.InstancedMesh && obj.instanceColor) {
+          // Free the instanced color GPU buffer before dropping the reference.
+          obj.instanceColor.dispose();
           obj.instanceColor = null;
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -1597,6 +1719,9 @@ export class SceneEngine {
 
     this.footstepTracker = createFootstepTracker();
     this.currentSurface = getDefaultSurfaceForZone(zoneId);
+    // Re-anchor the flashlight beam to the fresh camera pose instead of easing
+    // over from the previous zone's position.
+    this.flashlightSnap = true;
     this.emitMinimapPose(true);
   }
 
@@ -1605,8 +1730,16 @@ export class SceneEngine {
     this.currentQuality = quality;
     const qp = getQualityProfile(quality);
 
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, qp.pixelRatioCap));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && qp.enableShadows;
+    const degradation = resolveRendererDegradation({
+      isSoftwareGl: this.isSoftwareGl,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      pixelRatioCap: qp.pixelRatioCap,
+      enableShadows: qp.enableShadows,
+      enablePostProcessing: qp.enablePostProcessing,
+    });
+    this.renderer.setPixelRatio(degradation.pixelRatio);
+    this.renderer.shadowMap.enabled = degradation.shadowsEnabled;
+    this.controls.enableDamping = degradation.dampingEnabled;
     this.renderer.toneMappingExposure = qp.exposure;
 
     if (this.composer && this.bloomPass) {
@@ -2616,7 +2749,8 @@ export class SceneEngine {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
-    stopAllCassettes();
+    // Final teardown: detach cassette ended listeners and release the warm element cache.
+    releaseAllCassettes();
 
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
