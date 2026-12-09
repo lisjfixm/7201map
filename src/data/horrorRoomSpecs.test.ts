@@ -21,7 +21,7 @@ test('six horror rooms keep source order and exact dimensions / light / FOV', ()
 
   for (const code of HORROR_ROOM_CODES) {
     const spec = HORROR_ROOM_SPECS[code];
-    assert.equal(spec.eyeHeight, 1.7, `${code} eye height`);
+    assert.equal(spec.eyeHeight, 1.55, `${code} eye height`);
     for (const [key, value] of Object.entries(expected[code])) {
       assert.equal(spec[key as keyof typeof spec], value, `${code} ${key}`);
     }

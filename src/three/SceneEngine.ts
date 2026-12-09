@@ -2265,7 +2265,7 @@ export class SceneEngine {
     if (enabled) {
       this.transitionActive = false;
       if (this.currentZoneId !== 'Z00') {
-        this.camera.position.y = 1.7;
+        this.camera.position.y = STANDING_EYE_HEIGHT;
         this.camera.getWorldDirection(_forward);
         _forward.y = 0;
         if (_forward.lengthSq() < 0.001) _forward.set(0, 0, -1);
@@ -3350,7 +3350,7 @@ export class SceneEngine {
             this.camera.position.add(_move);
             this.controls.target.add(_move);
             if (this.freeWalk && this.currentZoneId !== 'Z00') {
-              this.camera.position.y = 1.7;
+              this.camera.position.y = STANDING_EYE_HEIGHT;
             }
           }
         }

@@ -294,7 +294,7 @@ test('reduced motion forces walking bob offsets to zero and keeps the phase and 
   assert.equal(state.bobOffsetY, 0);
   assert.equal(state.bobOffsetX, 0);
   assert.equal(state.bobPhase, 1.2, 'phase retained when reduced motion suppresses bob');
-  assert.ok(Math.abs(state.y - STANDING_EYE_HEIGHT) < 0.05, 'standing eye height stays 1.7 m');
+  assert.ok(Math.abs(state.y - STANDING_EYE_HEIGHT) < 0.05, `standing eye height stays ${STANDING_EYE_HEIGHT} m`);
 });
 
 test('reduced motion combined with the headBob-off switch still holds bob at zero', () => {

@@ -57,7 +57,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 3.5,
     depth: 3.0,
     height: 2.7,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 4200,
     heroVerticalFov: 44,
     notes: [
@@ -82,7 +82,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 6.0,
     depth: 3.5,
     height: 2.7,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 4000,
     heroVerticalFov: 44,
     notes: [
@@ -107,7 +107,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 5.0,
     depth: 4.0,
     height: 2.9,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 2700,
     heroVerticalFov: 44,
     notes: [
@@ -130,7 +130,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 5.0,
     depth: 4.5,
     height: 2.9,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 4000,
     heroVerticalFov: 44,
     notes: [
@@ -153,7 +153,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 4.5,
     depth: 4.0,
     height: 2.9,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 4500,
     heroVerticalFov: 44,
     notes: [
@@ -176,7 +176,7 @@ export const HORROR_ROOM_SPECS: Record<HorrorRoomCode, HorrorRoomSpec> = {
     width: 3.0,
     depth: 8.0,
     height: 3.4,
-    eyeHeight: 1.7,
+    eyeHeight: 1.55,
     primaryKelvin: 4100,
     heroVerticalFov: 44,
     notes: [

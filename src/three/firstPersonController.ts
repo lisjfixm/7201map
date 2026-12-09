@@ -94,8 +94,8 @@ export interface FirstPersonStepResult {
 
 export const PLAYER_RADIUS = 0.42;
 export const OBSTACLE_PLAYER_RADIUS = 0.34;
-export const STANDING_EYE_HEIGHT = 1.7;
-export const CROUCH_EYE_HEIGHT = 1.12;
+export const STANDING_EYE_HEIGHT = 1.55;
+export const CROUCH_EYE_HEIGHT = 1.0;
 export const WALK_SPEED = 2.45;
 export const SPRINT_SPEED = 4.05;
 export const CROUCH_SPEED = 1.45;
