@@ -61,3 +61,10 @@ test('resolveSlideTravel never parks the leaf past the corner in tight rooms', (
   const none = resolveSlideTravel({ doorWidth: doorW, roomRight: 0.3, roomLeft: 0.3 });
   assert.equal(none.travel, 0);
 });
+
+test('resolveSlideTravel rejects non-finite width and clearance without producing NaN travel', () => {
+  const bad = resolveSlideTravel({ doorWidth: NaN, roomRight: Infinity, roomLeft: -Infinity });
+  assert.ok(Number.isFinite(bad.travel) && bad.travel >= 0);
+  const zero = resolveSlideTravel({ doorWidth: -4, roomRight: NaN, roomLeft: NaN });
+  assert.ok(Number.isFinite(zero.travel) && zero.travel === 0);
+});

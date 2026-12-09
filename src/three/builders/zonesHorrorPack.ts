@@ -2,8 +2,20 @@ import * as THREE from 'three';
 import type { LabMaterialLibrary } from '../materials';
 import {
   buildRoomShell,
+  createCableBundle,
+  createCableTray,
+  createCrateStack,
   createFloatingDust,
+  createGlassBeaker,
+  createGlasswareRack,
+  createJunctionBox,
+  createRoundFlask,
+  createSpecimenJar,
   createT8Fixture,
+  createVentGrille,
+  createWallPlacard,
+  createWallShelf,
+  createWasteBin,
   makeRng,
 } from '../props';
 import type { BuiltZoneResult } from './types';
@@ -99,12 +111,12 @@ function box(
 }
 
 // ---------------------------------------------------------------------------
-// Z35 · Tape Archive Room (B2) — 5.0 x 4.0 x 2.9 m, 2700K amber work lamp
+// Z35 · Tape Archive Room (B2) — 5.2 x 4.2 x 2.9 m, 2700K amber work lamp
 // ---------------------------------------------------------------------------
 export function buildZ35(mats: LabMaterialLibrary): BuiltZoneResult {
   const { group, roomShell, furniture, props, fixtures, lights } = createHorrorHierarchy('Z35_TapeArchive');
-  const w = 5.0;
-  const d = 4.0;
+  const w = 5.2;
+  const d = 4.2;
   const h = 2.9;
 
   const shell = buildRoomShell({
@@ -125,6 +137,8 @@ export function buildZ35(mats: LabMaterialLibrary): BuiltZoneResult {
   for (const side of [-1, 1]) {
     const shelfGroup = new THREE.Group();
     shelfGroup.name = side < 0 ? 'shelf_row_north' : 'shelf_row_south';
+    shelfGroup.userData.isSolidObstacle = true;
+    shelfGroup.userData.colliderHalfSize = [1.9, 0.2];
     const shelfBody = box(shelfMat, w - 0.6, 2.1, 0.34, 0, 1.05, side * (d / 2 - 0.28), 'shelf_body');
     shelfGroup.add(shelfBody);
     const rng = makeRng(side < 0 ? 3501 : 3502);
@@ -151,6 +165,8 @@ export function buildZ35(mats: LabMaterialLibrary): BuiltZoneResult {
   // Central repair bench between the rows
   const bench = new THREE.Group();
   bench.name = 'repair_bench_01';
+  bench.userData.isSolidObstacle = true;
+  bench.userData.colliderHalfSize = [0.86, 0.32];
   const benchTop = box(mats.worktopEpoxyMat, 1.7, 0.05, 0.62, 0, 0.76, 0, 'bench_top');
   const benchPedL = box(shelfMat, 0.42, 0.72, 0.56, -0.58, 0.36, 0, 'bench_ped_l');
   const benchPedR = box(shelfMat, 0.42, 0.72, 0.56, 0.58, 0.36, 0, 'bench_ped_r');
@@ -183,6 +199,33 @@ export function buildZ35(mats: LabMaterialLibrary): BuiltZoneResult {
   // East embedded narrow hiding cabinet
   const hideCab = box(shelfMat, 0.3, 1.9, 0.8, w / 2 - 0.16, 0.95, -0.6, 'hiding_cabinet_01');
   fixtures.add(hideCab);
+
+  // R13 single wall shelf on the blank east-wall segment beside the hiding cabinet;
+  // no floor-standing pieces are added to the archive.
+  const z35Shelf = createWallShelf(mats, 3541, 1.1);
+  z35Shelf.name = 'z35_wall_shelf_01';
+  z35Shelf.position.set(w / 2 - 0.03, 1.75, 1.15);
+  z35Shelf.rotation.y = -Math.PI / 2;
+  fixtures.add(z35Shelf);
+
+  // R15 fixed-scale fill: a low case stack in the free west-central floor gap,
+  // a west-wall junction box and an overhead bundle over the repair bench.
+  // Shelving rows, bench deck, hiding cabinet and amber work lamp are kept.
+  const z35CaseStack = createCrateStack(mats, 3542, 2);
+  z35CaseStack.name = 'z35_crate_stack_01';
+  z35CaseStack.position.set(-1.9, 0, -0.7);
+  furniture.add(z35CaseStack);
+
+  const z35Junction = createJunctionBox(mats, 3543);
+  z35Junction.name = 'z35_junction_box_01';
+  z35Junction.rotation.y = Math.PI / 2;
+  z35Junction.position.set(-w / 2 + 0.07, 1.7, 0.6);
+  fixtures.add(z35Junction);
+
+  const z35Bundle = createCableBundle(mats, 2.2);
+  z35Bundle.name = 'z35_cable_bundle_01';
+  z35Bundle.position.set(0, h - 0.2, 0);
+  fixtures.add(z35Bundle);
 
   // Ceiling lagged pipe + amber work lamp
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w - 0.6, 10), mats.insulationPipe);
@@ -231,12 +274,12 @@ export function buildZ35(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 // ---------------------------------------------------------------------------
-// Z38 · Video Surveillance Machine Room (B3) — 5.0 x 4.5 x 2.9 m, 4000K
+// Z38 · Video Surveillance Machine Room (B3) — 5.2 x 4.7 x 2.9 m, 4000K
 // ---------------------------------------------------------------------------
 export function buildZ38(mats: LabMaterialLibrary): BuiltZoneResult {
   const { group, roomShell, furniture, props, fixtures, lights } = createHorrorHierarchy('Z38_SurveillanceMachineRoom');
-  const w = 5.0;
-  const d = 4.5;
+  const w = 5.2;
+  const d = 4.7;
   const h = 2.9;
 
   const shell = buildRoomShell({
@@ -275,6 +318,8 @@ export function buildZ38(mats: LabMaterialLibrary): BuiltZoneResult {
   // South VTR racks with red/green signal columns
   const rackGroup = new THREE.Group();
   rackGroup.name = 'vtr_rack_row';
+  rackGroup.userData.isSolidObstacle = true;
+  rackGroup.userData.colliderHalfSize = [1.3, 0.28];
   for (let col = 0; col < 3; col++) {
     const rack = box(mats.steelBlast, 1.2, 1.9, 0.5, -1.3 + col * 1.3, 0.95, d / 2 - 0.35, `vtr_rack_${col}`);
     rackGroup.add(rack);
@@ -297,6 +342,8 @@ export function buildZ38(mats: LabMaterialLibrary): BuiltZoneResult {
   // East duty bed with folded blanket and pillow
   const bed = new THREE.Group();
   bed.name = 'duty_bed_01';
+  bed.userData.isSolidObstacle = true;
+  bed.userData.colliderHalfSize = [0.96, 0.44];
   const bedFrame = box(mats.darkMetal, 1.9, 0.28, 0.86, 0, 0.28, 0, 'bed_frame');
   const mattress = box(mats.fabricPale, 1.86, 0.16, 0.82, 0, 0.48, 0, 'bed_mattress');
   const blanket = box(mats.oliveKickWall, 1.2, 0.08, 0.78, -0.2, 0.58, 0, 'folded_blanket');
@@ -313,6 +360,36 @@ export function buildZ38(mats: LabMaterialLibrary): BuiltZoneResult {
   // Cable conduit along west wall
   const conduit = box(mats.darkMetal, 0.05, 0.06, d - 0.3, -w / 2 + 0.04, 0.16, 0, 'cable_conduit_01');
   fixtures.add(conduit);
+
+  // Overhead cable trays: one over the north monitor wall, one over the south VTR row.
+  const trayNorth = createCableTray(mats, 2.8);
+  trayNorth.name = 'cable_tray_north_01';
+  trayNorth.position.set(0, h - 0.22, -d / 2 + 0.62);
+  fixtures.add(trayNorth);
+  const traySouth = createCableTray(mats, 3.2);
+  traySouth.name = 'cable_tray_south_01';
+  traySouth.position.set(0, h - 0.22, d / 2 - 0.62);
+  fixtures.add(traySouth);
+
+  // R15 fixed-scale fill: west-wall overhead bundle, west-wall junction box and
+  // a scrap bin in the free NW corner. Monitor wall, VTR racks, duty bed and the
+  // two existing trays are kept clear.
+  const z38Bundle = createCableBundle(mats, 2.6);
+  z38Bundle.name = 'z38_cable_bundle_01';
+  z38Bundle.rotation.y = Math.PI / 2;
+  z38Bundle.position.set(-w / 2 + 0.1, h - 0.25, 0);
+  fixtures.add(z38Bundle);
+
+  const z38Junction = createJunctionBox(mats, 3841);
+  z38Junction.name = 'z38_junction_box_01';
+  z38Junction.rotation.y = Math.PI / 2;
+  z38Junction.position.set(-w / 2 + 0.07, 1.5, 1.6);
+  fixtures.add(z38Junction);
+
+  const z38Bin = createWasteBin(mats, 3842);
+  z38Bin.name = 'z38_waste_bin_01';
+  z38Bin.position.set(-2.0, 0, -1.65);
+  furniture.add(z38Bin);
 
   const benchLamp = createT8Fixture(mats, true, 0xd6dfd8);
   benchLamp.group.name = 'bench_lamp_01';
@@ -355,12 +432,12 @@ export function buildZ38(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 // ---------------------------------------------------------------------------
-// Z40 · Specimen Processing Room (B4) — 4.5 x 4.0 x 2.9 m, 4500K greenish
+// Z40 · Specimen Processing Room (B4) — 4.8 x 4.3 x 2.9 m, 4500K greenish
 // ---------------------------------------------------------------------------
 export function buildZ40(mats: LabMaterialLibrary): BuiltZoneResult {
   const { group, roomShell, furniture, props, fixtures, lights } = createHorrorHierarchy('Z40_SpecimenProcessing');
-  const w = 4.5;
-  const d = 4.0;
+  const w = 4.8;
+  const d = 4.3;
   const h = 2.9;
 
   const shell = buildRoomShell({
@@ -379,6 +456,8 @@ export function buildZ40(mats: LabMaterialLibrary): BuiltZoneResult {
   // East specimen cabinets with sealed jars (muted silhouettes only)
   const cabinetGroup = new THREE.Group();
   cabinetGroup.name = 'specimen_cabinet_row';
+  cabinetGroup.userData.isSolidObstacle = true;
+  cabinetGroup.userData.colliderHalfSize = [0.26, 0.7];
   const jarGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.26, 12);
   for (let col = 0; col < 2; col++) {
     const cabinet = box(mats.steelBlast, 0.4, 1.9, 1.1, w / 2 - 0.22, 0.95, -0.6 + col * 1.3, `specimen_cabinet_${col}`);
@@ -398,6 +477,8 @@ export function buildZ40(mats: LabMaterialLibrary): BuiltZoneResult {
   // Central stainless processing bench
   const bench = new THREE.Group();
   bench.name = 'processing_bench_01';
+  bench.userData.isSolidObstacle = true;
+  bench.userData.colliderHalfSize = [0.92, 0.36];
   const benchTop = box(mats.frostStainless, 1.8, 0.05, 0.7, 0, 0.78, 0, 'bench_top');
   const benchLegL = box(mats.darkMetal, 0.1, 0.74, 0.6, -0.8, 0.37, 0, 'bench_leg_l');
   const benchLegR = box(mats.darkMetal, 0.1, 0.74, 0.6, 0.8, 0.37, 0, 'bench_leg_r');
@@ -407,11 +488,36 @@ export function buildZ40(mats: LabMaterialLibrary): BuiltZoneResult {
   stir.name = 'stirring_container';
   stir.position.set(0.6, 0.9, 0);
   bench.add(benchTop, benchLegL, benchLegR, tray, gloves, stir);
+
+  // Sealed specimen jars and bench glassware resting on the 0.805 m stainless top.
+  const specimenSeeds = [3, 8, 13];
+  const specimenSpots: [number, number, number][] = [
+    [-0.55, 0.80, -0.12],
+    [-0.1, 0.80, 0.14],
+    [0.4, 0.80, -0.1],
+  ];
+  specimenSpots.forEach((spot, idx) => {
+    const jar = createSpecimenJar(mats, specimenSeeds[idx]);
+    jar.name = `specimen_jar_rack_${idx + 1}`;
+    jar.position.set(spot[0], spot[1], spot[2]);
+    bench.add(jar);
+  });
+  const benchBeaker = createGlassBeaker(mats, 0.05, 0.12, mats.reagentLiquidCrimson);
+  benchBeaker.name = 'processing_bench_beaker_01';
+  benchBeaker.position.set(0.15, 0.80, 0.16);
+  bench.add(benchBeaker);
+  const benchFlask = createRoundFlask(mats, 0.065, 0.09, mats.reagentLiquidAmber);
+  benchFlask.name = 'processing_bench_flask_01';
+  benchFlask.position.set(-0.35, 0.80, 0.15);
+  bench.add(benchFlask);
+
   furniture.add(bench);
 
   // West trolley with sealed jars
   const trolley = new THREE.Group();
   trolley.name = 'specimen_trolley_01';
+  trolley.userData.isSolidObstacle = true;
+  trolley.userData.colliderHalfSize = [0.38, 0.28];
   const trolleyTop = box(mats.frostStainless, 0.7, 0.05, 0.5, 0, 0.82, 0, 'trolley_top');
   const trolleyLeg1 = box(mats.darkMetal, 0.06, 0.8, 0.06, -0.3, 0.4, -0.2, 'trolley_leg_1');
   const trolleyLeg2 = box(mats.darkMetal, 0.06, 0.8, 0.06, 0.3, 0.4, -0.2, 'trolley_leg_2');
@@ -420,6 +526,33 @@ export function buildZ40(mats: LabMaterialLibrary): BuiltZoneResult {
   trolley.add(trolleyTop, trolleyLeg1, trolleyLeg2, trolleyLeg3, trolleyLeg4);
   trolley.position.set(-w / 2 + 0.6, 0, 0.4);
   furniture.add(trolley);
+
+  // Floor-standing glassware rack in the north-west corner, clear of the trolley and sink.
+  const glasswareRack = createGlasswareRack(mats, 4);
+  glasswareRack.name = 'z40_glassware_rack_01';
+  glasswareRack.position.set(-1.62, 0, -1.3);
+  furniture.add(glasswareRack);
+
+  // R15 fixed-scale fill: one sealed specimen jar on the trolley deck, a
+  // south-wall shelf beside the worn apron and an east-wall junction box above
+  // the specimen cabinets. Cabinet jars, processing bench, trolley frame, sink
+  // and apron keep their existing positions.
+  const z40TrolleyJar = createSpecimenJar(mats, 4041);
+  z40TrolleyJar.name = 'z40_specimen_jar_trolley_01';
+  z40TrolleyJar.position.set(-1.8, 0.845, 0.4);
+  furniture.add(z40TrolleyJar);
+
+  const z40Shelf = createWallShelf(mats, 4042, 1.0);
+  z40Shelf.name = 'z40_wall_shelf_01';
+  z40Shelf.rotation.y = Math.PI;
+  z40Shelf.position.set(0.8, 1.8, d / 2 - 0.03);
+  fixtures.add(z40Shelf);
+
+  const z40Junction = createJunctionBox(mats, 4043);
+  z40Junction.name = 'z40_junction_box_01';
+  z40Junction.rotation.y = -Math.PI / 2;
+  z40Junction.position.set(w / 2 - 0.07, 1.8, 1.6);
+  fixtures.add(z40Junction);
 
   // North sink with dripping tap
   const sink = box(mats.frostStainless, 0.8, 0.18, 0.5, 0, 0.85, -d / 2 + 0.25, 'sink_01');
@@ -526,6 +659,35 @@ export function buildZ43(mats: LabMaterialLibrary): BuiltZoneResult {
   // Heavy cloth curtain drawn at the south end alcove
   const curtain = box(mats.fabricPale, 0.08, 2.4, 0.9, -0.2, 1.2, d / 2 - 0.4, 'curtain_alcove_01');
   fixtures.add(curtain);
+
+  // R13 ventilation grille on the blank north-end wall beside the half-open steel
+  // door; the one-way glass run and handrail are untouched.
+  const z43Grille = createVentGrille(mats, 0.7, 0.4);
+  z43Grille.name = 'z43_vent_grille_01';
+  z43Grille.position.set(0.95, 1.8, -d / 2 + 0.03);
+  fixtures.add(z43Grille);
+
+  // R15 fixed-scale fill: east-wall junction box, a small east-wall placard and
+  // an overhead cable run following the corridor. The one-way glass run,
+  // handrail, observation chair, record board and alcove curtain are kept;
+  // nothing floor-standing breaks the narrow walkway.
+  const z43Junction = createJunctionBox(mats, 4341);
+  z43Junction.name = 'z43_junction_box_01';
+  z43Junction.rotation.y = -Math.PI / 2;
+  z43Junction.position.set(w / 2 - 0.07, 1.7, -2.4);
+  fixtures.add(z43Junction);
+
+  const z43Placard = createWallPlacard(mats, 4342, 0.36, 0.26);
+  z43Placard.name = 'z43_wall_placard_01';
+  z43Placard.rotation.y = -Math.PI / 2;
+  z43Placard.position.set(w / 2 - 0.03, 1.5, 2.0);
+  fixtures.add(z43Placard);
+
+  const z43Bundle = createCableBundle(mats, 4.0);
+  z43Bundle.name = 'z43_cable_bundle_01';
+  z43Bundle.rotation.y = Math.PI / 2;
+  z43Bundle.position.set(w / 2 - 0.25, h - 0.2, 0);
+  fixtures.add(z43Bundle);
 
   // Ring of recessed dim ceiling lamps
   for (const lz of [-2.4, 0, 2.4]) {

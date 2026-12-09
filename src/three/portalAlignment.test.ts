@@ -242,6 +242,12 @@ describe('portalAlignment rigid room-to-room connectivity', () => {
     assertClose(normalizeAngle(-Math.PI - 0.4), Math.PI - 0.4, 1e-9);
   });
 
+  it('degrades non-finite angles to zero without looping or leaking NaN', () => {
+    assert.equal(normalizeAngle(NaN), 0);
+    assert.equal(normalizeAngle(Infinity), 0);
+    assert.equal(normalizeAngle(-Infinity), 0);
+  });
+
   it('rotateVecY keeps the vector unchanged at angle 0 and round-trips arbitrary angles', () => {
     const v: [number, number, number] = [1.2, 0.8, -0.6];
     const identity = rotateVecY(v, 0);
@@ -255,6 +261,14 @@ describe('portalAlignment rigid room-to-room connectivity', () => {
     assertClose(back[0], v[0], 1e-9);
     assertClose(back[1], v[1], 1e-9);
     assertClose(back[2], v[2], 1e-9);
+  });
+
+  it('rotateVecY leaves the vector untouched for a non-finite angle', () => {
+    const v: [number, number, number] = [1.2, 0.8, -0.6];
+    for (const badAngle of [NaN, Infinity, -Infinity]) {
+      const out = rotateVecY(v, badAngle);
+      assert.deepEqual(out, v);
+    }
   });
 
   it('transformPointToAdjacentLocal inverts the world = offset + RotY(θ)·local frame', () => {
@@ -306,5 +320,50 @@ describe('portalAlignment rigid room-to-room connectivity', () => {
     );
     assert.ok(crossed);
     assert.equal(crossed.targetZone, 'Z02');
+  });
+
+  it('threshold crossing rejects non-finite player coordinates and a corrupt threshold depth', () => {
+    const portalA = computeDoorPortalSpecs(ZONE_MAP.Z01, 'F0').find((p) => p.targetZone === 'Z02')!;
+    const ap: OpenDoorAperture = {
+      id: portalA.id,
+      side: portalA.side,
+      targetZone: portalA.targetZone,
+      wallPosition: portalA.wallPosition,
+      normal: portalA.normal,
+      width: portalA.width,
+      floorY: portalA.floorY,
+    };
+
+    assert.equal(detectPortalThresholdCrossing(NaN, ap.wallPosition[2], [ap]), null);
+    assert.equal(detectPortalThresholdCrossing(ap.wallPosition[0], Infinity, [ap]), null);
+    assert.equal(detectPortalThresholdCrossing(-Infinity, ap.wallPosition[2], [ap]), null);
+
+    // A non-finite crossDepth falls back to the default instead of forcing a phantom trigger.
+    const fallback = detectPortalThresholdCrossing(
+      ap.wallPosition[0],
+      ap.wallPosition[2] - PORTAL_CROSS_DEPTH - 0.05,
+      [ap],
+      NaN,
+    );
+    assert.ok(fallback);
+    assert.equal(fallback.targetZone, 'Z02');
+
+    // A non-positive penetration depth is corrupt: it must fall back to the
+    // default throat depth instead of promoting the adjacent room at the plane.
+    const nearPlane = detectPortalThresholdCrossing(
+      ap.wallPosition[0],
+      ap.wallPosition[2] - 0.02,
+      [ap],
+      -0.3,
+    );
+    assert.equal(nearPlane, null);
+
+    const zeroDepth = detectPortalThresholdCrossing(
+      ap.wallPosition[0],
+      ap.wallPosition[2] - 0.02,
+      [ap],
+      0,
+    );
+    assert.equal(zeroDepth, null);
   });
 });

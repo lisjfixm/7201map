@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   getCassetteVolume,
   playCassetteUrl,
   releaseAllCassettes,
   setCassetteVolume,
+  spinCassetteReels,
   stopAllCassettes,
+  syncCassetteLamp,
+  toggleCassettePlayer,
 } from './cassettePlayers.ts';
+import type { CassetteTapeTarget } from './builders/types';
 
 test('cassette master volume defaults to 1, is persisted via getter, and clamps to 0..1', () => {
   assert.equal(getCassetteVolume(), 1);
@@ -138,4 +143,47 @@ test('releaseAllCassettes detaches ended listeners, clears maps, and lets a fres
   assert.equal(endedCalls, 1, 'released element cannot reach its old handler');
 
   restoreAudioHost();
+});
+
+test('toggleCassettePlayer flips the playing state and syncs the status lamp; a missing lamp material stays safe', () => {
+  const lamp = new THREE.MeshStandardMaterial({ color: 0x162019, emissive: 0x162019 });
+  const target = {
+    isPlaying: false,
+    audioUrl: 'tape-c.m4a',
+    lampMaterial: lamp,
+    reelLeft: null,
+    reelRight: null,
+  } as unknown as CassetteTapeTarget;
+
+  const on = toggleCassettePlayer(target, 'cn');
+  assert.equal(on, true);
+  assert.equal(target.isPlaying, true);
+  assert.ok(lamp.emissiveIntensity > 1.0);
+
+  const off = toggleCassettePlayer(target, 'cn');
+  assert.equal(off, false);
+  assert.equal(target.isPlaying, false);
+  assert.equal(lamp.emissiveIntensity, 0.25);
+
+  const bare = { isPlaying: true } as unknown as CassetteTapeTarget;
+  assert.doesNotThrow(() => syncCassetteLamp(bare));
+});
+
+test('spinCassetteReels ignores non-finite / non-positive delta and spins only on a positive step', () => {
+  const makeReel = () => ({ rotation: { z: 0 } });
+  const target = {
+    isPlaying: true,
+    reelLeft: makeReel(),
+    reelRight: makeReel(),
+  } as unknown as CassetteTapeTarget;
+
+  spinCassetteReels(target, NaN);
+  spinCassetteReels(target, 0);
+  spinCassetteReels(target, -0.2);
+  assert.equal(target.reelLeft?.rotation.z, 0, 'non-finite/non-positive delta must not rotate');
+  assert.equal(target.reelRight?.rotation.z, 0);
+
+  spinCassetteReels(target, 0.1);
+  assert.ok(Math.abs(target.reelLeft!.rotation.z - (-0.26)) < 1e-9);
+  assert.ok(Math.abs(target.reelRight!.rotation.z - (-0.26)) < 1e-9);
 });

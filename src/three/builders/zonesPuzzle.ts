@@ -4,16 +4,30 @@ import {
   addContactShadow,
   addInstancedZoneClutter,
   buildRoomShell,
+  createAnalyticalBalance,
+  createBoiler,
+  createCableSpool,
+  createCableTray,
   createDoorAssembly,
   createFireExtinguisher,
   createFloatingDust,
   createFountainPen,
+  createFumeHood,
+  createGlassBeaker,
+  createGlasswareRack,
   createInsulatedPipe,
   createLighter,
+  createPressureGauge,
+  createRoundFlask,
   createSensorySculpture,
+  createSpecimenJar,
   createT8Fixture,
+  createTitrationStand,
+  createValveHandwheel,
+  createVentGrille,
 } from '../props';
-import type { BuiltZoneResult, PuzzleNode } from './types';
+import type { BuiltZoneResult, InspectablePropTarget, PuzzleNode } from './types';
+import { scaleInstancedClutterCount, type QualityPreset } from '../qualityConfig';
 
 function enableInteractiveLayer(obj: THREE.Object3D) {
   obj.layers.enable(1);
@@ -100,10 +114,10 @@ function createSpurGear(
 }
 
 /** Z22: B1 Boiler & Piping Room (7 x 5 x 3.0m) — Red -> Yellow -> Green valves */
-export function buildZ22(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ22(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 7.0;
-  const d = 5.0;
+  const w = 7.4;
+  const d = 5.4;
   const h = 3.0;
   const puzzleNodes: PuzzleNode[] = [];
 
@@ -147,6 +161,8 @@ export function buildZ22(mats: LabMaterialLibrary): BuiltZoneResult {
 
   valveConfigs.forEach((cfg, idx) => {
     const boiler = new THREE.Group();
+    boiler.userData.isSolidObstacle = true;
+    boiler.userData.colliderHalfSize = [0.56, 0.56];
     boiler.position.set(cfg.x, 0, -d / 2 + 0.82);
 
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.56, 2.05, 16), mats.rustedMetal);
@@ -254,8 +270,15 @@ export function buildZ22(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Fire extinguisher near east corner
   const ext = createFireExtinguisher(mats);
-  ext.position.set(w / 2 - 0.42, 0, 1.45);
+  ext.position.set(w / 2 - 0.35, 0, 1.6);
   group.add(ext);
+
+  // R13 spare cable spool in the free SW corner, clear of the three puzzle boilers,
+  // the south door and the extinguisher; no new puzzle-interactive equipment.
+  const z22Spool = createCableSpool(mats, 2231);
+  z22Spool.name = 'z22_cable_spool_01';
+  z22Spool.position.set(-3.0, 0, 1.95);
+  group.add(z22Spool);
 
   // Steam vent puff particles (activated brightly on wrong sequence)
   const steamPoints = createFloatingDust(
@@ -279,9 +302,9 @@ export function buildZ22(mats: LabMaterialLibrary): BuiltZoneResult {
   addInstancedZoneClutter(
     group,
     mats,
-    { minX: -3.0, maxX: 3.0, minZ: -0.2, maxZ: 2.0 },
+    { minX: -3.3, maxX: 3.3, minZ: -0.4, maxZ: 2.3 },
     2222,
-    { papers: 6, rubble: 28, scuffs: 18 },
+    { papers: scaleInstancedClutterCount(6, quality), rubble: scaleInstancedClutterCount(28, quality), scuffs: scaleInstancedClutterCount(18, quality) },
   );
 
   let solvedFlag = false;
@@ -339,10 +362,10 @@ export function buildZ22(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z23: B2 Sealed Archive Vault (5 x 4 x 2.9m) — 24 wooden drawers + Red/Blue/Yellow order */
-export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ23(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 5.0;
-  const d = 4.0;
+  const w = 5.8;
+  const d = 4.6;
   const h = 2.9;
   const puzzleNodes: PuzzleNode[] = [];
 
@@ -362,7 +385,9 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Wooden drawer cabinet bank along north wall (6 cols x 4 rows = 24 drawers)
   const bank = new THREE.Group();
-  bank.position.set(-0.2, 0, -d / 2 + 0.36);
+  bank.userData.isSolidObstacle = true;
+  bank.userData.colliderHalfSize = [1.9, 0.34];
+  bank.position.set(-0.2, 0, -d / 2 + 0.33);
   const frame = new THREE.Mesh(new THREE.BoxGeometry(3.75, 2.05, 0.62), mats.woodWorn);
   frame.position.y = 1.025;
   frame.castShadow = true;
@@ -482,7 +507,9 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Center sorting desk with yellowed stacks
   const desk = new THREE.Group();
-  desk.position.set(-0.4, 0, 0.55);
+  desk.userData.isSolidObstacle = true;
+  desk.userData.colliderHalfSize = [0.72, 0.4];
+  desk.position.set(-0.35, 0, 0.72);
   const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.78), mats.woodWorn);
   top.position.y = 0.76;
   top.castShadow = true;
@@ -497,7 +524,7 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
   stack.rotation.y = 0.15;
   desk.add(stack);
 
-  // Static pocket-prop display on the desk surface (no picking / backpack wiring)
+  // Pocket-prop display on the desk surface (inspectable: hover label + short pulse)
   const deskPen = createFountainPen(mats);
   deskPen.position.set(0.32, 0.79, -0.14);
   deskPen.rotation.y = 0.5;
@@ -505,6 +532,11 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
   deskLighter.position.set(0.4, 0.79, 0.12);
   deskLighter.rotation.y = -0.3;
   desk.add(deskPen, deskLighter);
+
+  const inspectableProps: InspectablePropTarget[] = [
+    { id: 'prop-pen-z23', zoneId: 'Z23', label: '鋼筆', group: deskPen },
+    { id: 'prop-lighter-z23', zoneId: 'Z23', label: '黃銅打火機', group: deskLighter },
+  ];
 
   addContactShadow(desk, mats, 1.55, 0.92, 0.45);
   group.add(desk);
@@ -521,7 +553,7 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
 
   const dust = createFloatingDust(
     mats,
-    { minX: -2.2, maxX: 2.2, minY: 0.4, maxY: 2.5, minZ: -1.6, maxZ: 1.6 },
+    { minX: -2.4, maxX: 2.4, minY: 0.4, maxY: 2.5, minZ: -1.9, maxZ: 1.9 },
     36,
     2303,
     { color: 0xe6d4b2, size: 0.06, opacity: 0.42 },
@@ -531,9 +563,9 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
   addInstancedZoneClutter(
     group,
     mats,
-    { minX: -2.1, maxX: 1.9, minZ: -1.1, maxZ: 1.5 },
+    { minX: -2.4, maxX: 2.4, minZ: -1.4, maxZ: 1.9 },
     2323,
-    { papers: 26, rubble: 10, scuffs: 14 },
+    { papers: scaleInstancedClutterCount(26, quality), rubble: scaleInstancedClutterCount(10, quality), scuffs: scaleInstancedClutterCount(14, quality) },
   );
 
   let vaultOpenTarget = 0;
@@ -546,6 +578,7 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
     ambientColor: 0x261f16,
     ambientIntensity: 0.36,
     pickables: [],
+    inspectableProps,
     puzzleNodes,
     onPuzzleStateSync: (saveState) => {
       const solved = saveState.puzzlesSolved.includes('Z23');
@@ -576,10 +609,10 @@ export function buildZ23(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z24: B3 Electrical Fuse Room (5 x 3.5 x 2.9m) — 2 glass fuses + jumper + main breaker */
-export function buildZ24(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ24(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 5.0;
-  const d = 3.5;
+  const w = 5.8;
+  const d = 4.2;
   const h = 2.9;
   const puzzleNodes: PuzzleNode[] = [];
 
@@ -603,7 +636,7 @@ export function buildZ24(mats: LabMaterialLibrary): BuiltZoneResult {
 
   cabXs.forEach((cx, i) => {
     const cab = new THREE.Group();
-    cab.position.set(cx, 1.38, -d / 2 + 0.16);
+    cab.position.set(cx, 1.38, -d / 2 + 0.14);
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.08, 1.56, 0.28), mats.electricalBoxMat);
     box.castShadow = true;
     cab.add(box);
@@ -734,10 +767,25 @@ export function buildZ24(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // West workbench with multimeter & coiled cable holder
   const bench = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.84, 1.6), mats.darkMetal);
-  bench.position.set(-w / 2 + 0.42, 0.42, 0.25);
+  bench.position.set(-w / 2 + 0.4, 0.42, 0.25);
   bench.castShadow = true;
   addContactShadow(bench, mats, 0.85, 1.75, 0.48);
   group.add(bench);
+
+  // R13 overhead cable tray along the east wall top (prompt: east wall gathers
+  // black cable bundles) and a ventilation grille on the blank south wall; the
+  // four wiring puzzle nodes and breaker cabinets are untouched.
+  const z24Tray = createCableTray(mats, 2.4);
+  z24Tray.name = 'z24_cable_tray_01';
+  z24Tray.rotation.y = Math.PI / 2;
+  z24Tray.position.set(w / 2 - 0.32, h - 0.22, 0);
+  group.add(z24Tray);
+
+  const z24Grille = createVentGrille(mats, 0.8, 0.4);
+  z24Grille.name = 'z24_vent_grille_01';
+  z24Grille.position.set(1.3, 1.7, d / 2 - 0.03);
+  z24Grille.rotation.y = Math.PI;
+  group.add(z24Grille);
 
   // Overhead cool blue-white T8 strip
   const t8 = createT8Fixture(mats, true, 0xbfe2f7);
@@ -752,9 +800,9 @@ export function buildZ24(mats: LabMaterialLibrary): BuiltZoneResult {
   addInstancedZoneClutter(
     group,
     mats,
-    { minX: -1.6, maxX: 2.0, minZ: -0.6, maxZ: 1.3 },
+    { minX: -2.4, maxX: 2.4, minZ: -0.9, maxZ: 1.7 },
     2424,
-    { papers: 10, rubble: 20, scuffs: 14 },
+    { papers: scaleInstancedClutterCount(10, quality), rubble: scaleInstancedClutterCount(20, quality), scuffs: scaleInstancedClutterCount(14, quality) },
   );
 
   return {
@@ -797,7 +845,7 @@ export function buildZ24(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z25: B4 Animal Experiment Cage Wing (9 x 6 x 3.2m) — 3 branches, censer -> fogger -> east rack */
-export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ25(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 9.0;
   const d = 6.0;
@@ -823,6 +871,8 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
     for (let i = 0; i < 4; i++) {
       const cx = -2.4 + i * 1.55;
       const cage = new THREE.Group();
+      cage.userData.isSolidObstacle = true;
+      cage.userData.colliderHalfSize = [0.72, 0.42];
       cage.position.set(cx, 0, rowZ);
       const frame = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.92, 0.78), mats.wireCageMat);
       frame.position.y = 1.06;
@@ -840,6 +890,8 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Seal middle branch with rusted metal barricade + hazard yellow stripe
   const barricade = new THREE.Group();
+  barricade.userData.isSolidObstacle = true;
+  barricade.userData.colliderHalfSize = [0.12, 0.72];
   barricade.position.set(0.5, 0, 0);
   const wallPanel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.25, 1.32), mats.rustedMetal);
   wallPanel.position.y = 1.125;
@@ -872,6 +924,8 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Node 2: Right branch (South, z = +2.15) Floor Fogger Unit + Valve
   const fogger = new THREE.Group();
+  fogger.userData.isSolidObstacle = true;
+  fogger.userData.colliderHalfSize = [0.36, 0.3];
   fogger.position.set(0.4, 0, 2.15);
   const fBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.56), mats.steelBlast);
   fBody.position.y = 0.28;
@@ -891,6 +945,8 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Node 3: East Wall Raw Material Wire Rack Latch
   const rack = new THREE.Group();
+  rack.userData.isSolidObstacle = true;
+  rack.userData.colliderHalfSize = [0.42, 1.12];
   rack.position.set(w / 2 - 0.48, 0, 0);
   const rackFrame = new THREE.Mesh(new THREE.BoxGeometry(0.74, 2.2, 2.2), mats.wireCageMat);
   rackFrame.position.y = 1.1;
@@ -907,7 +963,15 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
   const latchHit = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.65, 0.85), new THREE.MeshBasicMaterial({ visible: false }));
   latchGroup.add(latchBar, latchLamp, latchHit);
   enableInteractiveLayer(latchGroup);
-  rack.add(rackFrame, drum1, drum2, latchGroup);
+  // R13 two restrained specimen jars on the raw-material rack shelf (non-gory,
+  // low-poly silhouettes); the rack latch puzzle node and cage aisles are untouched.
+  const z25JarA = createSpecimenJar(mats, 2531);
+  z25JarA.name = 'z25_specimen_jar_1';
+  z25JarA.position.set(0.05, 0.32, -0.12);
+  const z25JarB = createSpecimenJar(mats, 2532);
+  z25JarB.name = 'z25_specimen_jar_2';
+  z25JarB.position.set(0.05, 0.32, 0.14);
+  rack.add(rackFrame, drum1, drum2, z25JarA, z25JarB, latchGroup);
   group.add(rack);
 
   let brownFogTimer = 0;
@@ -1026,11 +1090,11 @@ export function buildZ25(mats: LabMaterialLibrary): BuiltZoneResult {
   };
 }
 
-/** Z26: B4 Weighing & Compounding Room (4.5 x 4 x 2.9m) — A×3 -> B×2 -> C×1 */
-export function buildZ26(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z26: B4 Weighing & Compounding Room (5.0 x 4.4 x 2.9m) — A×3 -> B×2 -> C×1 */
+export function buildZ26(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 4.5;
-  const d = 4.0;
+  const w = 5.8;
+  const d = 5.0;
   const h = 2.9;
   const puzzleNodes: PuzzleNode[] = [];
 
@@ -1050,6 +1114,8 @@ export function buildZ26(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Center-north stainless steel weighing bench
   const bench = new THREE.Group();
+  bench.userData.isSolidObstacle = true;
+  bench.userData.colliderHalfSize = [1.25, 0.48];
   bench.position.set(-0.2, 0, -0.55);
   const counter = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.88, 0.92), mats.frostStainless);
   counter.position.y = 0.44;
@@ -1132,6 +1198,38 @@ export function buildZ26(mats: LabMaterialLibrary): BuiltZoneResult {
   addContactShadow(bench, mats, 2.6, 1.08, 0.52);
   group.add(bench);
 
+  // Shared R12 lab primitives: fume hood NE, glassware rack SW, titration stand SE,
+  // analytical balance W; all grounded at y=0 and kept inside the 5.0 x 4.4 m bounds.
+  const fumeHood = createFumeHood(mats);
+  fumeHood.name = 'z26_fume_hood_01';
+  fumeHood.position.set(1.55, 0, -1.70);
+  group.add(fumeHood);
+
+  const glasswareRack = createGlasswareRack(mats, 7);
+  glasswareRack.name = 'z26_glassware_rack_01';
+  glasswareRack.position.set(-0.95, 0, 2.05);
+  group.add(glasswareRack);
+
+  const titrationStand = createTitrationStand(mats, 2);
+  titrationStand.name = 'z26_titration_stand_01';
+  titrationStand.position.set(1.75, 0, 1.72);
+  group.add(titrationStand);
+
+  const balance = createAnalyticalBalance(mats);
+  balance.name = 'z26_analytical_balance_01';
+  balance.position.set(-1.95, 0, 0.85);
+  group.add(balance);
+
+  // Bench-top glassware resting on the 0.88 m stainless counter.
+  const benchBeaker = createGlassBeaker(mats, 0.05, 0.12, mats.reagentLiquidCyan);
+  benchBeaker.name = 'z26_bench_beaker_01';
+  benchBeaker.position.set(-0.7, 0.88, -0.15);
+  group.add(benchBeaker);
+  const benchFlask = createRoundFlask(mats, 0.065, 0.09, mats.reagentLiquidAmber);
+  benchFlask.name = 'z26_bench_flask_01';
+  benchFlask.position.set(0.25, 0.88, -0.2);
+  group.add(benchFlask);
+
   // East wall pass-through hatch window feeding Z15 (E3)
   const hatch = new THREE.Group();
   hatch.position.set(w / 2 - 0.08, 1.32, -0.2);
@@ -1200,10 +1298,10 @@ export function buildZ26(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z27: B5 Gate Backup Machinery Room (6 x 4 x 3.4m) — 3 gear sets + 3 levers (1->2->3) */
-export function buildZ27(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ27(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 6.0;
-  const d = 4.0;
+  const d = 4.6;
   const h = 3.4;
   const puzzleNodes: PuzzleNode[] = [];
 
@@ -1262,7 +1360,7 @@ export function buildZ27(mats: LabMaterialLibrary): BuiltZoneResult {
   const leverTargets = [-0.45, -0.45, -0.45];
   let jamTimer = 0;
 
-  leverDefs.forEach((ld, idx) => {
+  leverDefs.forEach((ld) => {
     const housing = new THREE.Group();
     housing.position.set(w / 2 - 0.22, 0, ld.z);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 0.42), mats.darkMetal);
@@ -1310,9 +1408,27 @@ export function buildZ27(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Heavy toolbox near south-west
   const toolbox = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.36), mats.redValve);
-  toolbox.position.set(-1.95, 0.17, 1.15);
+  toolbox.position.set(-1.95, 0.17, 1.35);
   addContactShadow(toolbox, mats, 0.8, 0.5, 0.5);
   group.add(toolbox);
+
+  // Shared R12 machinery props: one standing boiler SE, a spare handwheel on the
+  // centre accumulator riser, and a wall pressure gauge beside the east lever bank.
+  const backupBoiler = createBoiler(mats);
+  backupBoiler.name = 'z27_backup_boiler_01';
+  backupBoiler.position.set(1.95, 0, 1.45);
+  group.add(backupBoiler);
+
+  const spareWheel = createValveHandwheel(mats);
+  spareWheel.name = 'z27_spare_handwheel_01';
+  spareWheel.position.set(0, 1.25, -1.7);
+  group.add(spareWheel);
+
+  const spareGauge = createPressureGauge(mats);
+  spareGauge.name = 'z27_spare_gauge_01';
+  spareGauge.position.set(w / 2 - 0.1, 1.6, 1.35);
+  spareGauge.rotation.y = -Math.PI / 2;
+  group.add(spareGauge);
 
   // Dark red emergency glow + murky green hydraulic accent
   const redLight = new THREE.PointLight(0xd94436, 3.8, 10.5, 1.7);
@@ -1375,12 +1491,12 @@ export function buildZ27(mats: LabMaterialLibrary): BuiltZoneResult {
   };
 }
 
-/** Z28: B0 Back-Counter Alcove (3.5 x 2.5 x 2.6m) — Cork wall silhouettes + 3 brass badges */
-export function buildZ28(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z28: B0 Back-Counter Alcove (3.5 x 2.5 x 2.7m) — Cork wall silhouettes + 3 brass badges */
+export function buildZ28(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 3.5;
   const d = 2.5;
-  const h = 2.6;
+  const h = 2.7;
   const puzzleNodes: PuzzleNode[] = [];
 
   group.add(
@@ -1507,7 +1623,7 @@ export function buildZ28(mats: LabMaterialLibrary): BuiltZoneResult {
     mats,
     { minX: -1.35, maxX: 1.25, minZ: -0.7, maxZ: 0.9 },
     2828,
-    { papers: 16, rubble: 8, scuffs: 10 },
+    { papers: scaleInstancedClutterCount(16, quality), rubble: scaleInstancedClutterCount(8, quality), scuffs: scaleInstancedClutterCount(10, quality) },
   );
 
   let doorTargetY = 0;
@@ -1544,7 +1660,7 @@ export function buildZ28(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z29: Loop 5 Memory Statue Chamber (8 x 6 x 3.6m) — 4× 2.5m sensory statues + true ending double door */
-export function buildZ29(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ29(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 8.0;
   const d = 6.0;

@@ -14,7 +14,31 @@ export default defineConfig(() => {
         output: {
           // Split heavy vendor code so the mobile first paint does not wait on three.js.
           manualChunks(id: string) {
-            if (!id.includes('node_modules')) return undefined;
+            if (!id.includes('node_modules')) {
+              // DOM-only procedural canvas builders are three-free; split them
+              // out of the SceneEngine chunk even though the material library
+              // imports them statically.
+              if (id.includes('materialCanvasBuilders')) return 'material-canvas-builders';
+              // Wake-cutscene pose math is pure (no THREE import); keep it out
+              // of the engine chunk the same way.
+              if (id.includes('wakePose')) return 'wake-pose';
+              // Pure aperture collection and raycast owner resolution are three-free
+              // helpers shared by the engine; keep them out of the engine chunk too.
+              if (id.includes('portalApertures')) return 'portal-apertures';
+              if (id.includes('rayHitTarget')) return 'ray-hit-target';
+              // Zone lighting color / IBL lookup tables are three-free pure data;
+              // keep them out of the engine chunk the same way.
+              if (id.includes('zoneLighting')) return 'zone-lighting';
+              // Pure seeded RNG and creature shape tables are three-free; keep
+              // them out of the engine chunk the same way.
+              if (id.includes('seedRng')) return 'seed-rng';
+              if (id.includes('creatureShape')) return 'creature-shape';
+              // Pure portal animation thresholds / damp decisions and crosshair
+              // label formatting are three-free; keep them out of the engine chunk.
+              if (id.includes('portalAnimation')) return 'portal-animation';
+              if (id.includes('crosshairLabels')) return 'crosshair-labels';
+              return undefined;
+            }
             if (id.includes('three')) return 'three-vendor';
             if (id.includes('react') || id.includes('react-dom')) return 'react-vendor';
             return undefined;

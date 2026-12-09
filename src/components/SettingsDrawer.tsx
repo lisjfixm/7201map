@@ -3,6 +3,7 @@ import { QUALITY_PROFILES, QUALITY_ORDER } from '../three/qualityConfig';
 import type { GameSettings, TouchHandedness } from '../data/settings';
 import { IconClose } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
+import { formatSensitivity, formatVolumePercent, resetToDefaults } from './settingsFormat';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -188,7 +189,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="flex items-baseline justify-between text-xs">
                 <span className="text-[#c5cbd3] font-medium">背景音樂音量</span>
                 <span className="font-mono-tabular text-[11px] text-[#8bc9b5]">
-                  {Math.round(settings.bgmVolume * 100)}
+                  {formatVolumePercent(settings.bgmVolume)}
                 </span>
               </div>
               <input
@@ -206,7 +207,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="flex items-baseline justify-between text-xs">
                 <span className="text-[#c5cbd3] font-medium">音效音量</span>
                 <span className="font-mono-tabular text-[11px] text-[#8bc9b5]">
-                  {Math.round(settings.sfxVolume * 100)}
+                  {formatVolumePercent(settings.sfxVolume)}
                 </span>
               </div>
               <input
@@ -227,7 +228,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="flex items-baseline justify-between text-xs">
                 <span className="text-[#c5cbd3] font-medium">滑鼠視角靈敏度</span>
                 <span className="font-mono-tabular text-[11px] text-[#8bc9b5]">
-                  {settings.mouseSensitivity.toFixed(2)}
+                  {formatSensitivity(settings.mouseSensitivity)}
                 </span>
               </div>
               <input
@@ -245,7 +246,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div className="flex items-baseline justify-between text-xs">
                 <span className="text-[#c5cbd3] font-medium">觸控視角靈敏度</span>
                 <span className="font-mono-tabular text-[11px] text-[#8bc9b5]">
-                  {settings.touchSensitivity.toFixed(2)}
+                  {formatSensitivity(settings.touchSensitivity)}
                 </span>
               </div>
               <input
@@ -259,6 +260,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               />
             </div>
           </section>
+        </div>
+
+        <div className="px-5 py-3 border-t border-white/[0.08] bg-black/25 flex items-center justify-between gap-3 text-[11px] text-[#8a939e]">
+          <span>變更即時套用並自動儲存</span>
+          <button
+            type="button"
+            onClick={() => onUpdate(resetToDefaults())}
+            className="px-2.5 py-1 rounded-md border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.07] text-[#d5dae0] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            恢復預設
+          </button>
         </div>
       </div>
     </div>

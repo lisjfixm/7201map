@@ -1,6 +1,10 @@
+import { describeLoadingStatus } from './loadingStatus';
+
 interface LoadingScreenProps {
   loaded: number;
   total: number;
+  /** Preload settled with errors; the flow still proceeds, copy stays non-fatal. */
+  failed?: boolean;
   onSkip: () => void;
 }
 
@@ -9,10 +13,8 @@ interface LoadingScreenProps {
  * tracks downloaded audio assets; skipping does not cancel the background
  * fetch — the remaining assets finish warming up in the cache.
  */
-export function LoadingScreen({ loaded, total, onSkip }: LoadingScreenProps) {
-  const preparing = total === 0;
-  const ratio = total > 0 ? Math.min(1, loaded / total) : 0;
-  const percent = Math.round(ratio * 100);
+export function LoadingScreen({ loaded, total, failed = false, onSkip }: LoadingScreenProps) {
+  const status = describeLoadingStatus(loaded, total, failed);
   return (
     <div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 bg-[#060709]">
       <div
@@ -35,35 +37,42 @@ export function LoadingScreen({ loaded, total, onSkip }: LoadingScreenProps) {
           <h2 className="font-editorial text-xl font-semibold tracking-[0.16em] text-[#f2f3f4]">
             準備進入迴廊
           </h2>
-          <p className="text-[11px] text-[#a4aab2] tracking-wide">
-            正在載入音訊與場景資產…
-          </p>
+          <p className="text-[11px] text-[#b4bac2] tracking-wide">{status.hintLine}</p>
         </div>
 
         <div className="menu-enter space-y-2.5" style={{ animationDelay: '150ms' }}>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-            {preparing ? (
+            {status.preparing ? (
               <div className="loading-indeterminate h-full w-1/3 rounded-full bg-gradient-to-r from-[#325e51] to-[#8bc9b5]" />
             ) : (
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#325e51] to-[#8bc9b5] transition-[width] duration-200 ease-out"
-                style={{ width: `${percent}%` }}
+                style={{ width: `${status.percent}%` }}
               />
             )}
           </div>
-          <div className="flex items-center justify-between font-mono-tabular text-[11px] text-white/40">
-            <span>{preparing ? '準備載入資產…' : `${loaded} / ${total}`}</span>
-            <span>{preparing ? '…' : `${percent}%`}</span>
+          <div className="flex items-center justify-between font-mono-tabular text-[11px] text-white/55">
+            <span>{status.statusLine}</span>
+            <span>{status.preparing ? '…' : `${status.percent}%`}</span>
           </div>
         </div>
+
+        {status.failed && (
+          <div
+            role="status"
+            className="menu-enter rounded-md border border-[#a3423c]/55 bg-[#211112]/80 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#f5c2be]"
+          >
+            部分音訊未能載入；你仍可跳過載入進入迴廊，缺漏檔案會於背景繼續快取。
+          </div>
+        )}
 
         <div className="menu-enter flex justify-center pt-2" style={{ animationDelay: '240ms' }}>
           <button
             type="button"
             onClick={onSkip}
-            className="menu-chip cursor-pointer transition-all hover:bg-white/[0.08] active:scale-[0.99]"
+            className="menu-secondary-btn"
           >
-            跳過載入
+            <span className="menu-secondary-label">跳過載入</span>
           </button>
         </div>
       </div>

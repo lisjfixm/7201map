@@ -226,3 +226,28 @@ export function findMonologue(
     ) ?? null
   );
 }
+
+/**
+ * Pure dispatch gate (mirrors the App-side `triggerMonologue` check): one-shot
+ * (`once`) lines play only when they are not already in the heard list;
+ * repeatable reactions always play, no matter what the heard list carries.
+ */
+export function shouldPlayMonologue(
+  line: MonologueLine | null | undefined,
+  heardIds: readonly string[] | null | undefined,
+): boolean {
+  if (line === null || typeof line !== 'object' || typeof line.once !== 'boolean') return false;
+  if (!line.once) return true;
+  const heard = Array.isArray(heardIds) ? heardIds : [];
+  return !heard.includes(line.id);
+}
+
+/**
+ * Ids eligible for the persisted heard list: once-flagged lines only. Repeatable
+ * reaction lines must never be recorded, so they stay replayable every trigger.
+ * A non-array source degrades to an empty list instead of throwing.
+ */
+export function recordedMonologueIds(lines: readonly MonologueLine[]): string[] {
+  if (!Array.isArray(lines)) return [];
+  return lines.filter((line) => line.once).map((line) => line.id);
+}

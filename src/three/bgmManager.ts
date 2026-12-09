@@ -34,8 +34,17 @@ const BED_VOLUME = 0.5;
 const STING_VOLUME = 0.8;
 const FADE_SECONDS = 0.8;
 
-/** Zone theme → bed asset under `public/assets/audio/bgm/`. */
-const THEME_FILE: Record<ThemeKey, string> = {
+/**
+ * Soft-loop seam window (seconds): the bed fades out over the last chunk of the
+ * track and fades back in over the first chunk after the loop point resets, so
+ * the raw `loop=true` seam click is masked without re-authoring the asset.
+ */
+const LOOP_FADE_WINDOW = 1.5;
+/** Poll cadence for applying the soft-loop fade to the active bed. */
+const LOOP_FADE_POLL_MS = 100;
+
+/** Zone theme → bed asset under `public/assets/audio/bgm/`. Exported for pure-function tests. */
+export const THEME_FILE: Record<ThemeKey, string> = {
   title: '01_title.m4a',
   exploration: '02_exploration.m4a',
   stealth: '03_stealth.m4a',
@@ -48,7 +57,7 @@ const THEME_FILE: Record<ThemeKey, string> = {
   security: '11_Z30_security_post.m4a',
 };
 
-const STING_FILE = {
+export const STING_FILE = {
   death: '14_death_sting.m4a',
   trueEnding: '19_true_ending.m4a',
 } as const;
@@ -56,8 +65,8 @@ const STING_FILE = {
 const BGM_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/bgm/`;
 const TAPE_BASE = `${import.meta.env?.BASE_URL || '/'}assets/audio/`;
 
-/** One-shot cassette recordings played from the Z30 recorder. */
-const TAPE_FILES = ['tape_01_copy.m4a', 'tape_01_en_project_mirror.m4a'];
+/** One-shot cassette recordings played from the Z30 recorder. Exported for tests. */
+export const TAPE_FILES: readonly string[] = ['tape_01_copy.m4a', 'tape_01_en_project_mirror.m4a'];
 
 /** Every downloadable audio asset, used by the boot preloader. */
 export function allAudioUrls(): string[] {
@@ -96,9 +105,22 @@ export function preloadAllAudio(onProgress?: (p: PreloadProgress) => void): Prom
       return;
     }
     let finished = 0;
+    /** Per-element named handlers, kept so the settle path can detach them by reference. */
+    const preloadListeners: Array<{
+      el: HTMLAudioElement;
+      onReady: () => void;
+      onError: () => void;
+    }> = [];
+    /** Symmetrically remove all three preload listeners from one element. */
+    const detachPreloadListeners = (entry: (typeof preloadListeners)[number]): void => {
+      entry.el.removeEventListener('canplaythrough', entry.onReady);
+      entry.el.removeEventListener('loadeddata', entry.onReady);
+      entry.el.removeEventListener('error', entry.onError);
+    };
     const settle = (index: number) => {
       if (done.has(index)) return;
       done.add(index);
+      detachPreloadListeners(preloadListeners[index]);
       loaded += 1;
       report();
       finished += 1;
@@ -108,9 +130,11 @@ export function preloadAllAudio(onProgress?: (p: PreloadProgress) => void): Prom
       const el = new Audio();
       el.preload = 'auto';
       const onReady = () => settle(index);
+      const onError = () => settle(index);
+      preloadListeners[index] = { el, onReady, onError };
       el.addEventListener('canplaythrough', onReady, { once: true });
       el.addEventListener('loadeddata', onReady, { once: true });
-      el.addEventListener('error', () => settle(index), { once: true });
+      el.addEventListener('error', onError, { once: true });
       el.src = url;
     });
   });
@@ -145,6 +169,74 @@ export function resolveBedKey(zoneId: ZoneId, state: BgmState): ThemeKey {
   return themeForZone(zoneId);
 }
 
+/** Snapshot describing how the soft-loop fade should apply to the bed right now. */
+export interface LoopFadeState {
+  /** Bed volume ratio in 0..1 after the soft-loop fade; multiply by the base bed volume. */
+  ratio: number;
+  /** True while the playhead is inside the tail fade-out window before the loop point. */
+  inTailWindow: boolean;
+  /** Seconds remaining until the loop point; 0 when the position is unknown / neutral. */
+  secondsToLoop: number;
+}
+
+/** Inputs for the pure soft-loop scheduler. */
+export interface LoopFadeInput {
+  /** Track duration in seconds. */
+  duration: number;
+  /** Current playhead position in seconds. */
+  currentTime: number;
+  /** Tail (and matching head) fade window in seconds. */
+  tailWindow: number;
+  /** Neutral bed volume ratio in 0..1 when no fade is applied. */
+  baseRatio: number;
+}
+
+/**
+ * Pure scheduler for the soft-loop seam fade.
+ *
+ * Given a track duration, the current playhead position and a tail fade window,
+ * returns the bed volume ratio to apply now: a linear fade-out over the last
+ * `tailWindow` seconds, and a linear fade-in over the same head window after
+ * the loop point resets the playhead. Degenerate metadata (NaN / Infinity /
+ * non-positive duration, non-finite or negative position) returns the neutral
+ * base ratio without any fade, matching the plain `loop=true` fallback behaviour.
+ */
+export function loopFadeState(input: LoopFadeInput): LoopFadeState {
+  const { duration, currentTime, tailWindow, baseRatio } = input;
+  const neutral = (ratio: number): LoopFadeState => ({
+    ratio: clamp01(ratio),
+    inTailWindow: false,
+    secondsToLoop: 0,
+  });
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+    return neutral(baseRatio);
+  }
+  if (typeof currentTime !== 'number' || !Number.isFinite(currentTime) || currentTime < 0) {
+    return neutral(baseRatio);
+  }
+  const base = typeof baseRatio === 'number' && Number.isFinite(baseRatio) ? baseRatio : 1;
+  const windowSec =
+    typeof tailWindow === 'number' && Number.isFinite(tailWindow) && tailWindow > 0
+      ? Math.min(tailWindow, duration)
+      : 0;
+  if (windowSec === 0) return neutral(base);
+
+  const t = Math.min(currentTime, duration);
+  const secondsToLoop = Math.max(0, duration - t);
+
+  // Tail fade-out wins if the playhead overlaps both ends on a very short track.
+  if (secondsToLoop <= windowSec) {
+    const p = clamp01(1 - secondsToLoop / windowSec);
+    return { ratio: base * (1 - p), inTailWindow: true, secondsToLoop };
+  }
+  // Head fade-in right after the loop point resets the playhead.
+  if (t <= windowSec) {
+    const p = clamp01(t / windowSec);
+    return { ratio: base * p, inTailWindow: false, secondsToLoop };
+  }
+  return { ratio: base, inTailWindow: false, secondsToLoop };
+}
+
 const bedElements = new Map<ThemeKey, HTMLAudioElement>();
 const stingElements = new Map<keyof typeof STING_FILE, HTMLAudioElement>();
 
@@ -175,6 +267,8 @@ export function setBgmVolume(value: number): void {
 const elementTimers = new Map<HTMLAudioElement, Set<ReturnType<typeof setTimeout>>>();
 /** Per-bed deferred pause/reset timer (A1: guarded by current bed key). */
 const bedPauseTimers = new Map<HTMLAudioElement, ReturnType<typeof setTimeout>>();
+/** Per-bed soft-loop fade poller; cleared the same way as the other bed timers. */
+const loopFadeTimers = new Map<HTMLAudioElement, ReturnType<typeof setInterval>>();
 
 function clearElementTimers(el: HTMLAudioElement): void {
   const timers = elementTimers.get(el);
@@ -192,11 +286,44 @@ function clearBedPauseTimer(el: HTMLAudioElement): void {
   }
 }
 
+function stopLoopFade(el: HTMLAudioElement): void {
+  const timer = loopFadeTimers.get(el);
+  if (timer) {
+    clearInterval(timer);
+    loopFadeTimers.delete(el);
+  }
+}
+
+/**
+ * Apply the soft-loop fade to one bed. A pending crossfade ramp owns the
+ * element's volume until it settles; missing / degenerate metadata falls back
+ * to the plain `loop=true` behaviour (leave the existing volume untouched).
+ */
+function applyLoopFade(el: HTMLAudioElement): void {
+  const pending = elementTimers.get(el);
+  if (pending && pending.size > 0) return;
+  if (!Number.isFinite(el.duration) || el.duration <= 0) return;
+  const base = BED_VOLUME * bgmMasterVolume;
+  const state = loopFadeState({
+    duration: el.duration,
+    currentTime: el.currentTime,
+    tailWindow: LOOP_FADE_WINDOW,
+    baseRatio: 1,
+  });
+  el.volume = base * state.ratio;
+}
+
+function startLoopFade(el: HTMLAudioElement): void {
+  if (loopFadeTimers.has(el)) return;
+  const timer = setInterval(() => applyLoopFade(el), LOOP_FADE_POLL_MS);
+  loopFadeTimers.set(el, timer);
+}
+
 function getBedElement(key: ThemeKey): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
   let el = bedElements.get(key);
   if (!el) {
-    el = new Audio(BGM_BASE + THEME_FILE[key]);
+    el = new Audio(BGM_BASE + (THEME_FILE[key] ?? THEME_FILE.exploration));
     el.loop = true;
     el.preload = 'auto';
     el.volume = 0;
@@ -209,7 +336,7 @@ function getStingElement(kind: keyof typeof STING_FILE): HTMLAudioElement | null
   if (typeof window === 'undefined') return null;
   let el = stingElements.get(kind);
   if (!el) {
-    el = new Audio(BGM_BASE + STING_FILE[kind]);
+    el = new Audio(BGM_BASE + (STING_FILE[kind] ?? STING_FILE.death));
     el.loop = false;
     el.preload = 'auto';
     el.volume = 0;
@@ -225,9 +352,11 @@ function targetBedKey(): ThemeKey {
 function fadeTo(el: HTMLAudioElement, target: number, seconds: number): void {
   // B4: cancel any still-pending ramp on this element before starting a new one.
   clearElementTimers(el);
-  const start = el.volume;
-  const steps = Math.max(4, Math.ceil(seconds / 0.08));
-  const stepVolume = (target - start) / steps;
+  const safeTarget = Number.isFinite(target) ? Math.max(0, Math.min(1, target)) : 0;
+  const start = Number.isFinite(el.volume) ? el.volume : 0;
+  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const steps = Math.max(4, Math.ceil(safeSeconds / 0.08));
+  const stepVolume = (safeTarget - start) / steps;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   for (let i = 1; i <= steps; i += 1) {
     const timer = setTimeout(() => {
@@ -255,6 +384,7 @@ function crossfadeToBed(key: ThemeKey): void {
     // B4: withdraw the old bed's pending ramp before fading it down.
     clearElementTimers(oldEl);
     clearBedPauseTimer(oldEl);
+    stopLoopFade(oldEl);
     fadeTo(oldEl, 0, FADE_SECONDS);
     const pauseTimer = setTimeout(() => {
       bedPauseTimers.delete(oldEl);
@@ -279,6 +409,7 @@ function crossfadeToBed(key: ThemeKey): void {
     });
   }
   fadeTo(newEl, BED_VOLUME * bgmMasterVolume, FADE_SECONDS);
+  startLoopFade(newEl);
 }
 
 /** Recompute the bed from the latest zone + state and crossfade if it changed. */
@@ -311,6 +442,30 @@ export function playSting(kind: keyof typeof STING_FILE): void {
     });
 }
 
+/**
+ * Suspend every bed and sting without tearing down the BGM baseline.
+ *
+ * Unlike `stopAllBgm`, the active bed key, zone and state are retained and
+ * each element's playhead is preserved; pending fade ramps and the soft-loop
+ * poller are withdrawn so they cannot advance audio while the tab is hidden.
+ * The visible path deliberately does NOT call `play()` here: if the browser
+ * has throttled playback, the next zone/state refresh or interaction retries
+ * through the existing silent-catch `play()` path.
+ */
+export function pauseAllBgm(): void {
+  for (const timers of elementTimers.values()) {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  }
+  elementTimers.clear();
+  for (const timer of bedPauseTimers.values()) clearTimeout(timer);
+  bedPauseTimers.clear();
+  for (const timer of loopFadeTimers.values()) clearInterval(timer);
+  loopFadeTimers.clear();
+  for (const el of bedElements.values()) el.pause();
+  for (const el of stingElements.values()) el.pause();
+}
+
 /** Pause every bed and sting and reset to the title/exploration baseline. */
 export function stopAllBgm(): void {
   for (const timers of elementTimers.values()) {
@@ -320,6 +475,8 @@ export function stopAllBgm(): void {
   elementTimers.clear();
   for (const timer of bedPauseTimers.values()) clearTimeout(timer);
   bedPauseTimers.clear();
+  for (const timer of loopFadeTimers.values()) clearInterval(timer);
+  loopFadeTimers.clear();
   for (const el of bedElements.values()) {
     el.pause();
     el.currentTime = 0;

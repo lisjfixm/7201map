@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MATERIAL_CARDS, MATERIAL_PROMPTS_EN, type MaterialId } from '../data/laboratoryData';
 import { IconCheck, IconClose, IconCopy } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
+import { pickMaterialPrompt } from './localizedText';
+import { formatMaterialStat, materialStatPercent } from './materialStats';
 
 interface MaterialDrawerProps {
   open: boolean;
@@ -28,9 +30,9 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
     };
   }, []);
 
-  // Load the canvas preview helper on demand: the materials module also hosts
-  // the three.js material library, so keeping it out of the eager bundle lets
-  // the first paint skip the three.js vendor chunk.
+  // Load the canvas preview helper on demand: the preview card renderer lives
+  // in a DOM-only module split from the three material library, so keeping it
+  // out of the eager bundle lets the first paint skip the three vendor chunk.
   const [previews, setPreviews] = useState<Record<MaterialId, string>>({} as Record<MaterialId, string>);
 
   useEffect(() => {
@@ -39,7 +41,7 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
       return;
     }
     let cancelled = false;
-    void import('../three/materials')
+    void import('../three/materialCardCanvas')
       .then((m) => {
         if (cancelled) return;
         const map = {} as Record<MaterialId, string>;
@@ -70,8 +72,12 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   if (!open) return null;
 
   const selected = MATERIAL_CARDS.find((m) => m.id === selectedId) ?? MATERIAL_CARDS[0];
-  const promptText =
-    promptLang === 'en' ? selected.promptEn || MATERIAL_PROMPTS_EN[selected.id] : selected.promptCn;
+  const promptText = pickMaterialPrompt(
+    selected.promptCn,
+    selected.promptEn,
+    MATERIAL_PROMPTS_EN[selected.id],
+    promptLang,
+  );
 
   const handleCopy = async (id: MaterialId, text: string) => {
     if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
@@ -201,13 +207,13 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
                 <div className="flex items-baseline justify-between text-[11px]">
                   <span className="text-[#8a939e]">粗糙度</span>
                   <span className="font-mono-tabular text-[#e4e7ea]">
-                    {selected.roughness.toFixed(2)}
+                    {formatMaterialStat(selected.roughness)}
                   </span>
                 </div>
                 <div className="h-1 w-full bg-white/[0.08] rounded-full overflow-hidden">
                   <div
                     className="h-full bg-[#7cc4ab]"
-                    style={{ width: `${Math.round(selected.roughness * 100)}%` }}
+                    style={{ width: `${materialStatPercent(selected.roughness)}%` }}
                   />
                 </div>
               </div>
@@ -215,13 +221,13 @@ export const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
                 <div className="flex items-baseline justify-between text-[11px]">
                   <span className="text-[#8a939e]">金屬度</span>
                   <span className="font-mono-tabular text-[#e4e7ea]">
-                    {selected.metalness.toFixed(2)}
+                    {formatMaterialStat(selected.metalness)}
                   </span>
                 </div>
                 <div className="h-1 w-full bg-white/[0.08] rounded-full overflow-hidden">
                   <div
                     className="h-full bg-[#c8a56a]"
-                    style={{ width: `${Math.round(selected.metalness * 100)}%` }}
+                    style={{ width: `${materialStatPercent(selected.metalness)}%` }}
                   />
                 </div>
               </div>

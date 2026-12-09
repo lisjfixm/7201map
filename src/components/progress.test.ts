@@ -34,3 +34,36 @@ test('buildProgressRow handles empty and malformed inputs without NaN', () => {
   assert.equal(malformed.done, 0);
   assert.equal(malformed.total, 0);
 });
+
+test('fractional counts are floored and a negative done clamps to zero', () => {
+  const row = buildProgressRow('配比', 4.7, 9.2);
+  assert.equal(row.done, 4);
+  assert.equal(row.total, 9);
+  const neg = buildProgressRow('負數', -3, 9);
+  assert.equal(neg.done, 0);
+  assert.equal(neg.percent, 0);
+});
+
+test('an over-counted done keeps its raw count but caps the percentage at 100', () => {
+  const row = buildProgressRow('超額', 12, 9);
+  assert.equal(row.done, 12);
+  assert.equal(row.total, 9);
+  assert.equal(row.percent, 100);
+});
+
+test('percent rounds to the nearest integer', () => {
+  assert.equal(computeProgressPercent(1, 3), 33);
+  assert.equal(computeProgressPercent(2, 3), 67);
+  assert.equal(computeProgressPercent(1, 2), 50);
+});
+
+test('infinite completed counts or totals degrade to 0% instead of leaking Infinity', () => {
+  assert.equal(computeProgressPercent(Number.POSITIVE_INFINITY, 9), 0);
+  assert.equal(computeProgressPercent(5, Number.POSITIVE_INFINITY), 0);
+  assert.equal(computeProgressPercent(Number.NEGATIVE_INFINITY, 9), 0);
+
+  const row = buildProgressRow('無窮', Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY);
+  assert.equal(row.done, 0);
+  assert.equal(row.total, 0);
+  assert.equal(row.percent, 0);
+});

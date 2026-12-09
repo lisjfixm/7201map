@@ -15,12 +15,31 @@ import {
   type ZoneId,
 } from '../data/laboratoryData';
 import { createLabMaterialLibrary, type LabMaterialLibrary } from './materials';
+import {
+  collectDisposableTextures,
+  isSharedMaterial,
+  MATERIAL_MAP_FIELDS,
+} from './resourceOwnership';
+import { releaseInstancedMeshBuffers } from './instanceDisposal';
+import { createMenuBackdrop, type MenuBackdropHandle } from './menuBackdrop';
+import {
+  resolveReducedMotionMatches,
+  resolveReducedMotionMediaQuery,
+} from './reducedMotion';
+import {
+  computeCameraDrift,
+  computeSwayAngle,
+  resolveMenuMotionParams,
+  type MenuMotionParams,
+} from './menuBackdropParams';
+import { lerpWakePose, smoothstep01, type WakeCutscenePose } from './wakePose';
 import { buildZoneScene } from './zoneRegistry';
 import type {
   ArchiveCabinetTarget,
   BuiltZoneResult,
   CassetteTapeTarget,
   DoorPortalTarget,
+  InspectablePropTarget,
   PickableZoneTarget,
   PuzzleNode,
 } from './builders/types';
@@ -32,19 +51,30 @@ import {
   syncCassetteLamp,
   toggleCassettePlayer,
 } from './cassettePlayers';
+import { pauseAllBgm } from './bgmManager';
+import { shouldAdvanceAnimation, shouldSuspendPlaybackOnHidden } from './lifecycleGuards';
 import {
   getQualityProfile,
   isSoftwareGlRendererName,
+  planContextRestore,
+  resolveComposerFailureFallback,
+  resolveFogDensity,
+  resolveHemiFill,
+  resolveParticlesEnabled,
+  resolveRenderPath,
+  resolveRestoreExposure,
   resolveRendererDegradation,
+  resolveShadowSettings,
+  shouldAttemptComposer,
   type QualityPreset,
   type QualityProfile,
 } from './qualityConfig';
+import { tickInspectProp } from './inspectProps';
 import type { GameLang, LabSaveState } from '../data/puzzleEngine';
 import {
   DOOR_WALL_THICKNESS,
   BASE_LOOK_SENSITIVITY,
   CROUCH_EYE_HEIGHT,
-  MAX_PITCH,
   STANDING_EYE_HEIGHT,
   applyLookDelta,
   clampToWalkBounds,
@@ -55,6 +85,7 @@ import {
   stepFirstPersonMotion,
   type FirstPersonState,
   type OpenDoorAperture,
+  type ObstacleBox2D,
   type RoomWalkBounds,
 } from './firstPersonController';
 import {
@@ -72,6 +103,30 @@ import {
   type FootstepSynthParams,
   type FootstepTrackerState,
 } from './footstepSystem';
+import { collectOpenApertures } from './portalApertures';
+import {
+  DOOR_PROXIMITY_REACH,
+  INTERACTION_REACH,
+  isWithinReach,
+} from './interactionTargets';
+import { findTargetOwner, resolveRayHitTarget } from './rayHitTarget';
+import {
+  dampProgress,
+  needsDamp,
+  occluderVisible,
+  portalTarget,
+  shouldReleaseMounted,
+  slitVisible,
+  snapToTarget,
+  PORTAL_DAMPING,
+} from './portalAnimation';
+import { cabinetLabel, cassetteLabel, doorLabel, inspectLabel } from './crosshairLabels';
+import {
+  resolveBaseEnvironmentIntensity,
+  resolveLoopAtmosphereScalars,
+  resolveLoopFogTintDrift,
+  resolveRakeSpotColor,
+} from './zoneLighting';
 import type {
   MinimapObstacleRect,
   MinimapPlayerPose,
@@ -93,6 +148,14 @@ const _downDir = new THREE.Vector3(0, -1, 0);
 const _obsBox = new THREE.Box3();
 const _obsCenter = new THREE.Vector3();
 const _obsSize = new THREE.Vector3();
+
+/**
+ * Free-fly camera speeds (m/s) for the studio / freeWalk rig. This branch moves
+ * the camera directly rather than the first-person player controller, so its
+ * speeds are independent of WALK_SPEED / SPRINT_SPEED in firstPersonController.
+ */
+const FREE_CAMERA_WALK_SPEED = 2.8;
+const FREE_CAMERA_SPRINT_SPEED = 5.2;
 
 function isSoftwareGlContext(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
   if (!gl) return true;
@@ -158,7 +221,7 @@ function createLabEnvironmentTexture(renderer: THREE.WebGLRenderer): THREE.Textu
 }
 
 export interface CrosshairTargetInfo {
-  kind: 'puzzle' | 'document' | 'door' | 'cabinet' | 'cassette';
+  kind: 'puzzle' | 'document' | 'door' | 'cabinet' | 'cassette' | 'prop' | 'creature';
   id: string;
   label: string;
   targetZone?: ZoneId;
@@ -178,6 +241,10 @@ export interface SceneEngineCallbacks {
   onCabinetToggled?: (label: string, isOpen: boolean) => void;
   onCassetteToggled?: (label: string, isPlaying: boolean) => void;
   onCassetteEnded?: (label: string) => void;
+  /** Fires when the player inspects a pocket prop (watch / notebook / keys / flashlight / pen / lighter). */
+  onInspectProp?: (target: InspectablePropTarget) => void;
+  /** Fires when the player inspects a zone aberration (muwen / gongzhan / qixun / luoyu). Separate chain from props. */
+  onInspectCreature?: (target: InspectablePropTarget) => void;
   onZonePromoted?: (newZoneId: ZoneId, zoneName: string) => void;
   /** Fires once right before the old zone scene is swapped out (App raises the black curtain here). */
   onZonePromoting?: (targetZone: ZoneId, label: string) => void;
@@ -185,32 +252,6 @@ export interface SceneEngineCallbacks {
   onFootstep?: (params: FootstepSynthParams) => void;
   onWakeCutsceneComplete?: () => void;
   onWakeSeenWall?: () => void;
-}
-
-interface WakeCutscenePose {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  pitch: number;
-  roll: number;
-}
-
-function smoothstep01(t: number): number {
-  const k = Math.max(0, Math.min(1, t));
-  return k * k * (3 - 2 * k);
-}
-
-function lerpWakePose(a: WakeCutscenePose, b: WakeCutscenePose, k: number): WakeCutscenePose {
-  const yawDiff = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
-  return {
-    x: a.x + (b.x - a.x) * k,
-    y: a.y + (b.y - a.y) * k,
-    z: a.z + (b.z - a.z) * k,
-    yaw: a.yaw + yawDiff * k,
-    pitch: a.pitch + (b.pitch - a.pitch) * k,
-    roll: a.roll + (b.roll - a.roll) * k,
-  };
 }
 
 interface MountedAdjacentRoom {
@@ -230,7 +271,7 @@ export class SceneEngine {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private mats: LabMaterialLibrary;
-  private envTexture: THREE.Texture;
+  private envTexture: THREE.Texture | null = null;
   private ambientLight: THREE.AmbientLight;
   private keyFillHemi: THREE.HemisphereLight;
   private flashlight: THREE.SpotLight;
@@ -246,10 +287,44 @@ export class SceneEngine {
   private currentQuality: QualityPreset = 'high';
   private currentZone: BuiltZoneResult | null = null;
   private mountedAdjacents = new Map<string, MountedAdjacentRoom>();
+  /**
+   * Warm-built adjacent rooms that have not been attached to the scene yet.
+   * Built off the click path (on approach / hover) so opening a door does not
+   * block the main thread reconstructing the whole zone.
+   */
+  private pendingAdjacent = new Map<string, BuiltZoneResult>();
+  /** Portal ids whose warm build is currently scheduled in a deferred task. */
+  private warmingAdjacent = new Set<string>();
+  /** Reused aperture list for the motion / threshold checks; cleared and refilled each frame. */
+  private readonly scratchApertures: OpenDoorAperture[] = [];
+  /** Reused collision-box list; cleared and refilled each frame alongside the apertures. */
+  private readonly scratchObstacles: ObstacleBox2D[] = [];
+  /**
+   * Reused raycast-target lists for the throttled crosshair / hover scans. Each is
+   * cleared and refilled synchronously within a single scan; the Raycaster reads
+   * the array inside `intersectObjects` and never retains it, so no per-scan
+   * array allocation (`.map` / `.filter` copies) is left for the GC.
+   */
+  private readonly scratchPickableMeshes: THREE.Object3D[] = [];
+  private readonly scratchNodeMeshes: THREE.Object3D[] = [];
+  private readonly scratchPortalTargets: THREE.Object3D[] = [];
+  private readonly scratchCabinetTargets: THREE.Object3D[] = [];
+  private readonly scratchCassetteTargets: THREE.Object3D[] = [];
+  private readonly scratchPropTargets: THREE.Object3D[] = [];
+  private readonly scratchCreatureTargets: THREE.Object3D[] = [];
+  private readonly scratchClosedPortals: DoorPortalTarget[] = [];
   private latestSaveState: LabSaveState | null = null;
   private gameLang: GameLang = 'cn';
   private loopLevel = 1;
   private freeWalk = false;
+
+  // Main-menu fixed-camera 3D backdrop
+  private menuMode = false;
+  private menuBackdrop: MenuBackdropHandle | null = null;
+  private menuMotion: MenuMotionParams = resolveMenuMotionParams({ reducedMotion: false, quality: 'high' });
+  private menuCamBase = new THREE.Vector3(0, 1.62, 2.2);
+  private menuCamTarget = new THREE.Vector3(0, 1.45, -6.0);
+  private menuBaseYaw = 0;
 
   // First-person play mode state
   private playMode = false;
@@ -272,6 +347,10 @@ export class SceneEngine {
   private virtualMove = { forward: 0, right: 0 };
   private virtualSprint = false;
   private headBobEnabled = true;
+  /** Cached OS `prefers-reduced-motion` result; gates head-bob / idle motion. */
+  private reducedMotion = false;
+  /** MediaQueryList backing the reduced-motion `change` listener; null when unsupported. */
+  private reducedMotionMediaQuery: MediaQueryList | null = null;
   private lookSensitivityMouse = 1;
   private lookSensitivityTouch = 1;
   private activeLookPointerId: number | null = null;
@@ -283,6 +362,8 @@ export class SceneEngine {
   private activeCrosshairPortal: DoorPortalTarget | null = null;
   private activeCrosshairCabinet: ArchiveCabinetTarget | null = null;
   private activeCrosshairCassette: CassetteTapeTarget | null = null;
+  private activeCrosshairProp: InspectablePropTarget | null = null;
+  private activeCrosshairCreature: InspectablePropTarget | null = null;
   private lastTargetScanMs = 0;
 
   // Wake cutscene: lying on the Z01 bed → sit up → turn right to the wall →
@@ -326,6 +407,13 @@ export class SceneEngine {
   private hoveredDoorPortal: DoorPortalTarget | null = null;
   private hoveredCabinet: ArchiveCabinetTarget | null = null;
   private hoveredCassette: CassetteTapeTarget | null = null;
+  private hoveredProp: InspectablePropTarget | null = null;
+  /** Hovered zone aberration; creatures skip the prop gold highlight clone and pulse. */
+  private hoveredCreature: InspectablePropTarget | null = null;
+  /** Cloned highlight materials per hovered prop, restored + disposed on leave. */
+  private propHighlight = new Map<InspectablePropTarget, { clones: THREE.Material[] }>();
+  /** One-shot inspect pulse per prop group, decaying to 0 over ~1.2s. */
+  private propPulse = new Map<THREE.Group, number>();
   private pointerDownPos = { x: 0, y: 0 };
 
   // Keyboard WASD walk state
@@ -336,6 +424,13 @@ export class SceneEngine {
   private lastFrameMs = 0;
   private frameId = 0;
   private disposed = false;
+
+  // Lightweight runtime performance governor: steps pixel ratio / bloom down
+  // when sustained frame times are high, without rebuilding the current zone.
+  private basePixelRatio = 1;
+  private perfSampleMs = 0;
+  private perfSampleFrames = 0;
+  private perfLevel = 0;
 
   constructor(
     container: HTMLElement,
@@ -361,6 +456,8 @@ export class SceneEngine {
     }
 
     this.isSoftwareGl = isSoftwareGlContext(this.renderer.getContext());
+    this.reducedMotion = this.resolvePrefersReducedMotion();
+    this.attachReducedMotionListener();
 
     const degradation = resolveRendererDegradation({
       isSoftwareGl: this.isSoftwareGl,
@@ -374,8 +471,14 @@ export class SceneEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = qp.exposure;
     this.renderer.setPixelRatio(degradation.pixelRatio);
+    this.basePixelRatio = degradation.pixelRatio;
     this.renderer.shadowMap.enabled = degradation.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type =
+      qp.shadowType === 'pcfSoft'
+        ? THREE.PCFSoftShadowMap
+        : qp.shadowType === 'basic'
+          ? THREE.BasicShadowMap
+          : THREE.PCFShadowMap;
 
     const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -425,11 +528,12 @@ export class SceneEngine {
     this.raycaster.layers.set(1);
 
     // GPU-only PBR post-processing composer (with automatic safe fallback to direct renderer)
-    if (!this.isSoftwareGl) {
+    if (shouldAttemptComposer({ isSoftwareGl: this.isSoftwareGl, enablePostProcessing: qp.enablePostProcessing })) {
       try {
         this.composer = this.buildComposer(initW, initH, qp);
       } catch {
         this.composer?.dispose();
+        this.bloomPass?.dispose();
         this.composer = null;
         this.bloomPass = null;
       }
@@ -491,6 +595,42 @@ export class SceneEngine {
     }
   };
 
+  private applyRenderPixelRatio(ratio: number): void {
+    const w = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+    const h = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
+    const safeRatio = Number.isFinite(ratio) && ratio > 0 ? Math.min(ratio, 3) : 1;
+    this.renderer.setPixelRatio(safeRatio);
+    this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(safeRatio);
+      this.composer.setSize(w, h);
+    }
+  }
+
+  /**
+   * Samples average frame time over a short window and steps rendering cost
+   * down in two stages (lower pixel ratio, then bloom off) when the GPU cannot
+   * keep up. No zone rebuild or material reload is involved.
+   */
+  private adaptPerformance(delta: number): void {
+    if (this.isSoftwareGl || this.disposed) return;
+    if (!Number.isFinite(delta) || delta < 0) return;
+    this.perfSampleMs += delta * 1000;
+    this.perfSampleFrames += 1;
+    if (this.perfSampleMs < 1500) return;
+    const avgFps = this.perfSampleFrames / (this.perfSampleMs / 1000);
+    this.perfSampleMs = 0;
+    this.perfSampleFrames = 0;
+
+    if (this.perfLevel === 0 && avgFps < 45) {
+      this.perfLevel = 1;
+      this.applyRenderPixelRatio(Math.min(this.basePixelRatio, 1.25));
+    } else if (this.perfLevel === 1 && avgFps < 30) {
+      this.perfLevel = 2;
+      if (this.bloomPass) this.bloomPass.enabled = false;
+    }
+  }
+
   private handleKeyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     this.keys.add(e.code);
@@ -522,11 +662,17 @@ export class SceneEngine {
   }
 
   private handleWindowBlur = () => {
+    // Blur keeps its existing behaviour: release held keys / move state only.
     this.clearInputState();
   };
 
   private handleVisibilityChange = () => {
-    if (document.hidden) this.clearInputState();
+    if (!shouldSuspendPlaybackOnHidden(document.hidden)) return;
+    // Hidden tab: release held input and suspend the BGM bed / stings. The
+    // visible path does not call play() itself; the next zone/state refresh or
+    // interaction retries through the existing silent-catch play() path.
+    this.clearInputState();
+    pauseAllBgm();
   };
 
   private findPuzzleNodeOwner(obj: THREE.Object3D): PuzzleNode | null {
@@ -558,22 +704,25 @@ export class SceneEngine {
     return null;
   }
 
-  private getDoorPortalRaycastTargets(portals: readonly DoorPortalTarget[]): THREE.Object3D[] {
-    const targets: THREE.Object3D[] = [];
+  private getDoorPortalRaycastTargets(
+    portals: readonly DoorPortalTarget[],
+    out: THREE.Object3D[],
+  ): THREE.Object3D[] {
+    out.length = 0;
     for (const p of portals) {
       if (p.isOpen) {
         // When open, only raycast the open door leaf(ves) (keeps open doorway vista 100% unobstructed!)
         if (p.doorPivot && p.doorPivot.visible) {
-          targets.push(p.doorPivot);
+          out.push(p.doorPivot);
         }
         if (p.secondaryDoorPivot && p.secondaryDoorPivot.visible) {
-          targets.push(p.secondaryDoorPivot);
+          out.push(p.secondaryDoorPivot);
         }
       } else {
-        targets.push(p.mesh);
+        out.push(p.mesh);
       }
     }
-    return targets;
+    return out;
   }
 
   private findArchiveCabinetOwner(obj: THREE.Object3D): ArchiveCabinetTarget | null {
@@ -591,24 +740,68 @@ export class SceneEngine {
   private findCassetteOwner(obj: THREE.Object3D): CassetteTapeTarget | null {
     const cassettes = this.currentZone?.cassettePlayers;
     if (!cassettes || cassettes.length === 0) return null;
-    let cur: THREE.Object3D | null = obj;
-    while (cur) {
-      const match = cassettes.find((c) => c.group === cur);
-      if (match) return match;
-      cur = cur.parent;
-    }
-    return null;
+    return findTargetOwner(obj, cassettes, (c) => c.group);
   }
 
-  private getArchiveCabinetRaycastTargets(cabinets: readonly ArchiveCabinetTarget[]): THREE.Object3D[] {
-    const targets: THREE.Object3D[] = [];
+  private findInspectPropOwner(obj: THREE.Object3D): InspectablePropTarget | null {
+    const props = this.currentZone?.inspectableProps;
+    if (!props || props.length === 0) return null;
+    return findTargetOwner(obj, props, (p) => p.group);
+  }
+
+  /**
+   * Clone a prop's materials on hover (never mutates shared library materials),
+   * and soften the emissive toward gold/teal. Restores originals and disposes
+   * the clones on leave; clones are also covered by disposeBuiltZone cleanup.
+   */
+  private applyPropHighlight(prop: InspectablePropTarget, on: boolean): void {
+    if (on) {
+      if (this.propHighlight.has(prop)) return;
+      const clones: THREE.Material[] = [];
+      prop.group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const source = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const cloned = source.map((m) => {
+          const c = m.clone();
+          if (c instanceof THREE.MeshStandardMaterial) {
+            c.emissive.setHex(0xc8a56a);
+            c.emissiveIntensity = 0.32;
+          }
+          return c;
+        });
+        obj.userData.origPropMaterial = obj.material;
+        obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+        clones.push(...cloned);
+      });
+      this.propHighlight.set(prop, { clones });
+      return;
+    }
+    const rec = this.propHighlight.get(prop);
+    if (!rec) return;
+    prop.group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const orig = obj.userData.origPropMaterial;
+      if (orig !== undefined) {
+        obj.material = orig;
+        delete obj.userData.origPropMaterial;
+      }
+    });
+    for (const c of rec.clones) c.dispose();
+    this.propHighlight.delete(prop);
+  }
+
+  private getArchiveCabinetRaycastTargets(
+    cabinets: readonly ArchiveCabinetTarget[],
+    out: THREE.Object3D[],
+  ): THREE.Object3D[] {
+    out.length = 0;
     for (const c of cabinets) {
       const activeModel = c.isOpen ? c.openModel : c.closedModel;
       if (activeModel.visible) {
-        targets.push(activeModel);
+        out.push(activeModel);
       }
     }
-    return targets;
+    return out;
   }
 
   private clearCrosshairTarget() {
@@ -616,6 +809,8 @@ export class SceneEngine {
     this.activeCrosshairPortal = null;
     this.activeCrosshairCabinet = null;
     this.activeCrosshairCassette = null;
+    this.activeCrosshairProp = null;
+    this.activeCrosshairCreature = null;
     if (this.activeCrosshairTarget !== null) {
       this.activeCrosshairTarget = null;
       this.callbacks.onCrosshairTargetChange?.(null);
@@ -635,15 +830,16 @@ export class SceneEngine {
     let nextPortal: DoorPortalTarget | null = null;
     let nextCabinet: ArchiveCabinetTarget | null = null;
     let nextCassette: CassetteTapeTarget | null = null;
+    let nextProp: InspectablePropTarget | null = null;
+    let nextCreature: InspectablePropTarget | null = null;
 
-    // 1) Center-screen raycast against puzzle & collectible nodes (reach <= 3.5m)
+    // 1) Center-screen raycast against puzzle & collectible nodes (reach <= INTERACTION_REACH.puzzle)
     const nodes = this.currentZone.puzzleNodes;
     if (nodes && nodes.length > 0) {
-      const hits = this.raycaster.intersectObjects(
-        nodes.map((n) => n.mesh),
-        true,
-      );
-      if (hits.length > 0 && hits[0].distance <= 3.5) {
+      this.scratchNodeMeshes.length = 0;
+      for (const n of nodes) this.scratchNodeMeshes.push(n.mesh);
+      const hits = this.raycaster.intersectObjects(this.scratchNodeMeshes, true);
+      if (hits.length > 0 && isWithinReach('puzzle', hits[0].distance)) {
         const node = this.findPuzzleNodeOwner(hits[0].object);
         if (node) {
           nextNode = node;
@@ -656,12 +852,12 @@ export class SceneEngine {
       }
     }
 
-    // 2) Doorway portals (center-screen raycast <= 3.6m OR proximity facing fallback for closed doors <= 2.75m)
+    // 2) Doorway portals (center-screen raycast <= INTERACTION_REACH.door OR proximity facing fallback for closed doors <= DOOR_PROXIMITY_REACH)
     if (!nextTarget && this.currentZone.doorPortals && this.currentZone.doorPortals.length > 0) {
       const portals = this.currentZone.doorPortals;
-      const rayTargets = this.getDoorPortalRaycastTargets(portals);
+      const rayTargets = this.getDoorPortalRaycastTargets(portals, this.scratchPortalTargets);
       const hits = rayTargets.length > 0 ? this.raycaster.intersectObjects(rayTargets, true) : [];
-      if (hits.length > 0 && hits[0].distance <= 3.6) {
+      if (hits.length > 0 && isWithinReach('door', hits[0].distance)) {
         const portal = this.findDoorPortalOwner(hits[0].object);
         if (portal) {
           nextPortal = portal;
@@ -669,67 +865,104 @@ export class SceneEngine {
       }
       if (!nextPortal) {
         this.camera.getWorldDirection(_lookDir);
-        const closedPortals = portals.filter((p) => !p.isOpen);
+        this.scratchClosedPortals.length = 0;
+        for (const p of portals) {
+          if (!p.isOpen) this.scratchClosedPortals.push(p);
+        }
         const near = findNearestPortalInReach(
           [this.fpState.x, this.fpState.y, this.fpState.z],
           [_lookDir.x, _lookDir.y, _lookDir.z],
-          closedPortals,
-          2.75,
+          this.scratchClosedPortals,
+          DOOR_PROXIMITY_REACH,
         );
         if (near) {
           nextPortal = portals.find((p) => p.id === near.id) ?? null;
         }
       }
       if (nextPortal) {
+        this.prewarmPortalAdjacent(nextPortal);
         nextTarget = {
           kind: 'door',
           id: nextPortal.id,
-          label: nextPortal.isOpen
-            ? `關閉門：${nextPortal.label}`
-            : `開啟門：${nextPortal.label}`,
+          label: doorLabel(nextPortal.isOpen, nextPortal.label, this.gameLang),
           targetZone: nextPortal.targetZone,
           doorOpen: nextPortal.isOpen,
         };
       }
     }
 
-    // 3) Interactive dual-model archive cabinets (center-screen raycast <= 3.2m)
+    // 3) Interactive dual-model archive cabinets (center-screen raycast <= INTERACTION_REACH.cabinet)
     if (!nextTarget && this.currentZone.interactiveCabinets && this.currentZone.interactiveCabinets.length > 0) {
-      const cabTargets = this.getArchiveCabinetRaycastTargets(this.currentZone.interactiveCabinets);
+      const cabTargets = this.getArchiveCabinetRaycastTargets(
+        this.currentZone.interactiveCabinets,
+        this.scratchCabinetTargets,
+      );
       const hits = cabTargets.length > 0 ? this.raycaster.intersectObjects(cabTargets, true) : [];
-      if (hits.length > 0 && hits[0].distance <= 3.2) {
+      if (hits.length > 0 && isWithinReach('cabinet', hits[0].distance)) {
         const cab = this.findArchiveCabinetOwner(hits[0].object);
         if (cab) {
           nextCabinet = cab;
           nextTarget = {
             kind: 'cabinet',
             id: cab.id,
-            label: cab.isOpen
-              ? `關閉檔案櫃（收合抽屜）：${cab.label}`
-              : `開啟檔案櫃（展開全部抽屜與卷宗）：${cab.label}`,
+            label: cabinetLabel(cab.isOpen, cab.label, this.gameLang),
             cabinetOpen: cab.isOpen,
           };
         }
       }
     }
 
-    // 4) Interactive cassette recorders (center-screen raycast <= 3.0m)
+    // 4) Interactive cassette recorders (center-screen raycast <= INTERACTION_REACH.cassette)
     if (!nextTarget && this.currentZone.cassettePlayers && this.currentZone.cassettePlayers.length > 0) {
-      const cassetteTargets = this.currentZone.cassettePlayers.map((c) => c.group);
-      const hits = this.raycaster.intersectObjects(cassetteTargets, true);
-      if (hits.length > 0 && hits[0].distance <= 3.0) {
+      this.scratchCassetteTargets.length = 0;
+      for (const c of this.currentZone.cassettePlayers) this.scratchCassetteTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCassetteTargets, true);
+      if (hits.length > 0 && isWithinReach('cassette', hits[0].distance)) {
         const cassette = this.findCassetteOwner(hits[0].object);
         if (cassette) {
           nextCassette = cassette;
           nextTarget = {
             kind: 'cassette',
             id: cassette.id,
-            label: cassette.isPlaying
-              ? `停止卡帶：${cassette.label}`
-              : `播放卡帶：${cassette.label}`,
+            label: cassetteLabel(cassette.isPlaying, cassette.label, this.gameLang),
             cassettePlaying: cassette.isPlaying,
           };
         }
+      }
+    }
+
+    // 5) Inspectable pocket props (center-screen raycast <= INTERACTION_REACH.prop, lowest priority)
+    if (!nextTarget && this.currentZone.inspectableProps && this.currentZone.inspectableProps.length > 0) {
+      this.scratchPropTargets.length = 0;
+      for (const p of this.currentZone.inspectableProps) this.scratchPropTargets.push(p.group);
+      const hits = this.raycaster.intersectObjects(this.scratchPropTargets, true);
+      if (hits.length > 0 && isWithinReach('prop', hits[0].distance)) {
+        const prop = this.findInspectPropOwner(hits[0].object);
+        if (prop) {
+          nextProp = prop;
+          nextTarget = {
+            kind: 'prop',
+            id: prop.id,
+            label: inspectLabel(prop.label, this.gameLang),
+          };
+        }
+      }
+    }
+
+    // 6) Zone aberrations (center-screen raycast <= INTERACTION_REACH.creature, below props; no gold highlight / pulse)
+    if (!nextTarget && this.currentZone.creatureTargets && this.currentZone.creatureTargets.length > 0) {
+      const creatures = this.currentZone.creatureTargets;
+      this.scratchCreatureTargets.length = 0;
+      for (const c of creatures) this.scratchCreatureTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCreatureTargets, true);
+      const creature = resolveRayHitTarget(hits, creatures, (c) => c.group, INTERACTION_REACH.creature);
+      if (creature) {
+        nextCreature = creature;
+        nextTarget = {
+          kind: 'creature',
+          id: creature.id,
+          label: inspectLabel(creature.label, this.gameLang),
+        };
       }
     }
 
@@ -737,6 +970,8 @@ export class SceneEngine {
     this.activeCrosshairPortal = nextPortal;
     this.activeCrosshairCabinet = nextCabinet;
     this.activeCrosshairCassette = nextCassette;
+    this.activeCrosshairProp = nextProp;
+    this.activeCrosshairCreature = nextCreature;
 
     const prev = this.activeCrosshairTarget;
     const changed =
@@ -776,21 +1011,26 @@ export class SceneEngine {
     const hasDoorPortals = (this.currentZone.doorPortals?.length ?? 0) > 0;
     const hasCabinets = (this.currentZone.interactiveCabinets?.length ?? 0) > 0;
     const hasCassettes = (this.currentZone.cassettePlayers?.length ?? 0) > 0;
-    if (!hasPickables && !hasPuzzleNodes && !hasDoorPortals && !hasCabinets && !hasCassettes) return;
+    const hasProps = (this.currentZone.inspectableProps?.length ?? 0) > 0;
+    const hasCreatures = (this.currentZone.creatureTargets?.length ?? 0) > 0;
+    if (!hasPickables && !hasPuzzleNodes && !hasDoorPortals && !hasCabinets && !hasCassettes && !hasProps && !hasCreatures) return;
 
     const now = performance.now();
     if (now - this.lastRaycastMs < 48) return;
     this.lastRaycastMs = now;
 
     const rect = this.renderer.domElement.getBoundingClientRect();
-    _pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    _pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    const safeW = rect.width > 0 ? rect.width : 1;
+    const safeH = rect.height > 0 ? rect.height : 1;
+    _pointer.x = ((e.clientX - rect.left) / safeW) * 2 - 1;
+    _pointer.y = -((e.clientY - rect.top) / safeH) * 2 + 1;
     this.raycaster.setFromCamera(_pointer, this.camera);
 
     // 1) Blueprint zone pickables (Z00)
     if (hasPickables) {
-      const meshes = this.currentZone.pickables.map((p) => p.mesh);
-      const hits = this.raycaster.intersectObjects(meshes, false);
+      this.scratchPickableMeshes.length = 0;
+      for (const p of this.currentZone.pickables) this.scratchPickableMeshes.push(p.mesh);
+      const hits = this.raycaster.intersectObjects(this.scratchPickableMeshes, false);
       const hit = hits.length > 0 ? this.currentZone.pickables.find((p) => p.mesh === hits[0].object) || null : null;
 
       if (hit !== this.hoveredPick) {
@@ -813,15 +1053,16 @@ export class SceneEngine {
     // 2) Interactive puzzle & collectible nodes (Z01–Z29)
     let hitNode: PuzzleNode | null = null;
     if (hasPuzzleNodes && this.currentZone.puzzleNodes) {
-      const targets = this.currentZone.puzzleNodes.map((n) => n.mesh);
-      const hits = this.raycaster.intersectObjects(targets, true);
+      this.scratchNodeMeshes.length = 0;
+      for (const n of this.currentZone.puzzleNodes) this.scratchNodeMeshes.push(n.mesh);
+      const hits = this.raycaster.intersectObjects(this.scratchNodeMeshes, true);
       hitNode = hits.length > 0 ? this.findPuzzleNodeOwner(hits[0].object) : null;
     }
 
     // 3) Openable doorway portals in Studio mode
     let hitDoor: DoorPortalTarget | null = null;
     if (!hitNode && hasDoorPortals && this.currentZone.doorPortals) {
-      const targets = this.getDoorPortalRaycastTargets(this.currentZone.doorPortals);
+      const targets = this.getDoorPortalRaycastTargets(this.currentZone.doorPortals, this.scratchPortalTargets);
       const hits = targets.length > 0 ? this.raycaster.intersectObjects(targets, true) : [];
       hitDoor = hits.length > 0 ? this.findDoorPortalOwner(hits[0].object) : null;
     }
@@ -829,7 +1070,10 @@ export class SceneEngine {
     // 4) Interactive dual-model archive cabinets in Studio mode
     let hitCabinet: ArchiveCabinetTarget | null = null;
     if (!hitNode && !hitDoor && hasCabinets && this.currentZone.interactiveCabinets) {
-      const targets = this.getArchiveCabinetRaycastTargets(this.currentZone.interactiveCabinets);
+      const targets = this.getArchiveCabinetRaycastTargets(
+        this.currentZone.interactiveCabinets,
+        this.scratchCabinetTargets,
+      );
       const hits = targets.length > 0 ? this.raycaster.intersectObjects(targets, true) : [];
       hitCabinet = hits.length > 0 ? this.findArchiveCabinetOwner(hits[0].object) : null;
     }
@@ -837,43 +1081,80 @@ export class SceneEngine {
     // 5) Interactive cassette recorders in Studio mode
     let hitCassette: CassetteTapeTarget | null = null;
     if (!hitNode && !hitDoor && !hitCabinet && hasCassettes && this.currentZone.cassettePlayers) {
-      const targets = this.currentZone.cassettePlayers.map((c) => c.group);
-      const hits = targets.length > 0 ? this.raycaster.intersectObjects(targets, true) : [];
+      this.scratchCassetteTargets.length = 0;
+      for (const c of this.currentZone.cassettePlayers) this.scratchCassetteTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCassetteTargets, true);
       hitCassette = hits.length > 0 ? this.findCassetteOwner(hits[0].object) : null;
+    }
+
+    // 6) Inspectable pocket props in Studio mode (lowest priority)
+    let hitProp: InspectablePropTarget | null = null;
+    if (!hitNode && !hitDoor && !hitCabinet && !hitCassette && hasProps && this.currentZone.inspectableProps) {
+      this.scratchPropTargets.length = 0;
+      for (const p of this.currentZone.inspectableProps) this.scratchPropTargets.push(p.group);
+      const hits = this.raycaster.intersectObjects(this.scratchPropTargets, true);
+      hitProp = hits.length > 0 ? this.findInspectPropOwner(hits[0].object) : null;
+    }
+
+    // 7) Zone aberrations in Studio mode (below props; creatures skip the gold highlight clone)
+    let hitCreature: InspectablePropTarget | null = null;
+    if (
+      !hitNode &&
+      !hitDoor &&
+      !hitCabinet &&
+      !hitCassette &&
+      !hitProp &&
+      hasCreatures &&
+      this.currentZone.creatureTargets
+    ) {
+      const creatures = this.currentZone.creatureTargets;
+      this.scratchCreatureTargets.length = 0;
+      for (const c of creatures) this.scratchCreatureTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCreatureTargets, true);
+      hitCreature = resolveRayHitTarget(hits, creatures, (c) => c.group, INTERACTION_REACH.creature);
     }
 
     if (
       hitNode !== this.hoveredPuzzleNode ||
       hitDoor !== this.hoveredDoorPortal ||
       hitCabinet !== this.hoveredCabinet ||
-      hitCassette !== this.hoveredCassette
+      hitCassette !== this.hoveredCassette ||
+      hitProp !== this.hoveredProp ||
+      hitCreature !== this.hoveredCreature
     ) {
+      // Restore highlight on the previously hovered prop before swapping targets.
+      if (this.hoveredProp && this.hoveredProp !== hitProp) {
+        this.applyPropHighlight(this.hoveredProp, false);
+      }
       this.hoveredPuzzleNode = hitNode;
       this.hoveredDoorPortal = hitDoor;
       this.hoveredCabinet = hitCabinet;
       this.hoveredCassette = hitCassette;
+      this.hoveredProp = hitProp;
+      this.hoveredCreature = hitCreature;
+      if (hitProp) {
+        this.applyPropHighlight(hitProp, true);
+      }
       if (hitNode) {
         this.renderer.domElement.style.cursor = 'pointer';
         this.callbacks.onHoverBlueprintLabel(hitNode.label);
       } else if (hitDoor) {
         this.renderer.domElement.style.cursor = 'pointer';
-        this.callbacks.onHoverBlueprintLabel(
-          hitDoor.isOpen ? `關閉門：${hitDoor.label}` : `開啟門：${hitDoor.label}`,
-        );
+        this.callbacks.onHoverBlueprintLabel(doorLabel(hitDoor.isOpen, hitDoor.label, this.gameLang));
       } else if (hitCabinet) {
         this.renderer.domElement.style.cursor = 'pointer';
         this.callbacks.onHoverBlueprintLabel(
-          hitCabinet.isOpen
-            ? `關閉檔案櫃：${hitCabinet.label}`
-            : `開啟檔案櫃（展開全部抽屜）：${hitCabinet.label}`,
+          cabinetLabel(hitCabinet.isOpen, hitCabinet.label, this.gameLang),
         );
       } else if (hitCassette) {
         this.renderer.domElement.style.cursor = 'pointer';
-        this.callbacks.onHoverBlueprintLabel(
-          hitCassette.isPlaying
-            ? `停止卡帶：${hitCassette.label}`
-            : `播放卡帶：${hitCassette.label}`,
-        );
+        this.callbacks.onHoverBlueprintLabel(cassetteLabel(hitCassette.isPlaying, hitCassette.label, this.gameLang));
+      } else if (hitProp) {
+        this.renderer.domElement.style.cursor = 'pointer';
+        this.callbacks.onHoverBlueprintLabel(inspectLabel(hitProp.label, this.gameLang));
+      } else if (hitCreature) {
+        this.renderer.domElement.style.cursor = 'pointer';
+        this.callbacks.onHoverBlueprintLabel(inspectLabel(hitCreature.label, this.gameLang));
       } else {
         this.renderer.domElement.style.cursor = 'grab';
         this.callbacks.onHoverBlueprintLabel(null);
@@ -947,15 +1228,16 @@ export class SceneEngine {
 
     // Perform fresh raycast on click so touch taps (without prior hover) also register
     const rect = this.renderer.domElement.getBoundingClientRect();
-    _pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    _pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    const safeW = rect.width > 0 ? rect.width : 1;
+    const safeH = rect.height > 0 ? rect.height : 1;
+    _pointer.x = ((e.clientX - rect.left) / safeW) * 2 - 1;
+    _pointer.y = -((e.clientY - rect.top) / safeH) * 2 + 1;
     this.raycaster.setFromCamera(_pointer, this.camera);
 
     if (this.currentZone?.puzzleNodes && this.currentZone.puzzleNodes.length > 0) {
-      const hits = this.raycaster.intersectObjects(
-        this.currentZone.puzzleNodes.map((n) => n.mesh),
-        true,
-      );
+      this.scratchNodeMeshes.length = 0;
+      for (const n of this.currentZone.puzzleNodes) this.scratchNodeMeshes.push(n.mesh);
+      const hits = this.raycaster.intersectObjects(this.scratchNodeMeshes, true);
       const clicked = hits.length > 0 ? this.findPuzzleNodeOwner(hits[0].object) : this.hoveredPuzzleNode;
       if (clicked) {
         this.callbacks.onInteractPuzzleNode?.(clicked);
@@ -965,7 +1247,7 @@ export class SceneEngine {
 
     // Studio mode: clicking a 3D door swings it open and reveals the real connected adjacent room!
     if (this.currentZone?.doorPortals && this.currentZone.doorPortals.length > 0) {
-      const targets = this.getDoorPortalRaycastTargets(this.currentZone.doorPortals);
+      const targets = this.getDoorPortalRaycastTargets(this.currentZone.doorPortals, this.scratchPortalTargets);
       const hits = targets.length > 0 ? this.raycaster.intersectObjects(targets, true) : [];
       const clickedDoor = hits.length > 0 ? this.findDoorPortalOwner(hits[0].object) : this.hoveredDoorPortal;
       if (clickedDoor) {
@@ -976,7 +1258,10 @@ export class SceneEngine {
 
     // Studio mode: clicking an archive cabinet switches between closed & open dual models
     if (this.currentZone?.interactiveCabinets && this.currentZone.interactiveCabinets.length > 0) {
-      const targets = this.getArchiveCabinetRaycastTargets(this.currentZone.interactiveCabinets);
+      const targets = this.getArchiveCabinetRaycastTargets(
+        this.currentZone.interactiveCabinets,
+        this.scratchCabinetTargets,
+      );
       const hits = targets.length > 0 ? this.raycaster.intersectObjects(targets, true) : [];
       const clickedCabinet =
         hits.length > 0 ? this.findArchiveCabinetOwner(hits[0].object) : this.hoveredCabinet;
@@ -988,12 +1273,42 @@ export class SceneEngine {
 
     // Studio mode: clicking a cassette recorder toggles tape playback
     if (this.currentZone?.cassettePlayers && this.currentZone.cassettePlayers.length > 0) {
-      const targets = this.currentZone.cassettePlayers.map((c) => c.group);
-      const hits = this.raycaster.intersectObjects(targets, true);
+      this.scratchCassetteTargets.length = 0;
+      for (const c of this.currentZone.cassettePlayers) this.scratchCassetteTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCassetteTargets, true);
       const clickedCassette =
         hits.length > 0 ? this.findCassetteOwner(hits[0].object) : this.hoveredCassette;
       if (clickedCassette) {
         this.toggleCassette(clickedCassette);
+        return;
+      }
+    }
+
+    // Studio mode: clicking a pocket prop raises its inspect card and plays the short pulse
+    if (this.currentZone?.inspectableProps && this.currentZone.inspectableProps.length > 0) {
+      this.scratchPropTargets.length = 0;
+      for (const p of this.currentZone.inspectableProps) this.scratchPropTargets.push(p.group);
+      const hits = this.raycaster.intersectObjects(this.scratchPropTargets, true);
+      const clickedProp =
+        hits.length > 0 ? this.findInspectPropOwner(hits[0].object) : this.hoveredProp;
+      if (clickedProp) {
+        this.inspectProp(clickedProp);
+        return;
+      }
+    }
+
+    // Studio mode: clicking a zone aberration raises its creature card (separate chain, no pulse).
+    if (this.currentZone?.creatureTargets && this.currentZone.creatureTargets.length > 0) {
+      const creatures = this.currentZone.creatureTargets;
+      this.scratchCreatureTargets.length = 0;
+      for (const c of creatures) this.scratchCreatureTargets.push(c.group);
+      const hits = this.raycaster.intersectObjects(this.scratchCreatureTargets, true);
+      const inRange = hits.length > 0 && isWithinReach('creature', hits[0].distance);
+      const clickedCreature = inRange
+        ? resolveRayHitTarget(hits, creatures, (c) => c.group, INTERACTION_REACH.creature)
+        : this.hoveredCreature;
+      if (clickedCreature) {
+        this.inspectCreature(clickedCreature);
       }
     }
   };
@@ -1061,25 +1376,31 @@ export class SceneEngine {
       this.bloomPass = null;
 
       const qp = getQualityProfile(this.currentQuality);
-      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
-      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
-
-      const degradation = resolveRendererDegradation({
+      const plan = planContextRestore({
         isSoftwareGl: this.isSoftwareGl,
-        devicePixelRatio: window.devicePixelRatio || 1,
-        pixelRatioCap: qp.pixelRatioCap,
         enableShadows: qp.enableShadows,
         enablePostProcessing: qp.enablePostProcessing,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        pixelRatioCap: qp.pixelRatioCap,
+        containerWidth: this.container.clientWidth,
+        containerHeight: this.container.clientHeight,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
       });
+      const { dimensions: dims, degradation } = plan;
+      const w = dims.width;
+      const h = dims.height;
+
       this.renderer.setPixelRatio(degradation.pixelRatio);
       this.renderer.shadowMap.enabled = degradation.shadowsEnabled;
       this.controls.enableDamping = degradation.dampingEnabled;
+      this.renderer.toneMappingExposure = resolveRestoreExposure(qp.exposure);
 
-      this.camera.aspect = w / h;
+      this.camera.aspect = dims.aspect;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
 
-      if (!this.isSoftwareGl) {
+      if (plan.attemptComposer) {
         this.composer = this.buildComposer(w, h, qp);
         if (this.composer) {
           this.composer.setPixelRatio(degradation.pixelRatio);
@@ -1087,12 +1408,36 @@ export class SceneEngine {
         }
       }
 
+      // The PMREM environment texture lives on GPU and is invalid once the
+      // context is lost, so rebuild it after the composer chain is restored.
+      // Keep the existing environmentIntensity setting untouched. Any failure
+      // falls back to plain direct rendering; the exception must not escape
+      // this recovery path and crash the animation loop.
+      try {
+        this.envTexture?.dispose();
+        this.envTexture = createLabEnvironmentTexture(this.renderer);
+        this.scene.environment = this.envTexture;
+      } catch {
+        // The old PMREM texture is already invalid after the context loss;
+        // drop the disposed reference and detach the environment so a stale
+        // GPU texture is not retained until the next successful restore.
+        this.envTexture = null;
+        this.scene.environment = null;
+        const fallback = resolveComposerFailureFallback();
+        this.composer?.dispose();
+        (this.bloomPass as UnrealBloomPass | null)?.dispose();
+        this.composer = fallback.composer;
+        this.bloomPass = fallback.bloomPass;
+      }
+
       this.refreshShadowMapsAfterRestore();
     } catch {
       // Recovery failed: keep the engine on direct renderer, composer cleared.
+      const fallback = resolveComposerFailureFallback();
       this.composer?.dispose();
-      this.composer = null;
-      this.bloomPass = null;
+      (this.bloomPass as UnrealBloomPass | null)?.dispose();
+      this.composer = fallback.composer;
+      this.bloomPass = fallback.bloomPass;
     }
   }
 
@@ -1105,52 +1450,66 @@ export class SceneEngine {
   private disposeBuiltZone(built: BuiltZoneResult) {
     const sharedMats = new Set(this.mats.materials);
     const sharedTextures = new Set(this.mats.textures);
-    const mapFields = [
-      'map',
-      'normalMap',
-      'roughnessMap',
-      'metalnessMap',
-      'aoMap',
-      'emissiveMap',
-      'alphaMap',
-      'bumpMap',
-      'displacementMap',
-    ] as const;
     built.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+        if (obj instanceof THREE.InstancedMesh) {
+          // Free instanceMatrix / instanceColor / morphTexture buffers that a
+          // plain geometry.dispose() does not release.
+          releaseInstancedMeshBuffers(obj);
+        }
         obj.geometry.dispose();
         if (obj instanceof THREE.InstancedMesh && obj.instanceColor) {
-          // Free the instanced color GPU buffer before dropping the reference.
-          obj.instanceColor.dispose();
+          // Drop the disposed color attribute reference so it cannot be reused.
           obj.instanceColor = null;
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         mats.forEach((m) => {
-          if (m && !sharedMats.has(m)) {
-            const matRecord = m as unknown as Record<string, THREE.Texture | null>;
-            for (const field of mapFields) {
-              const tex = matRecord[field];
-              if (tex && !sharedTextures.has(tex)) tex.dispose();
+          if (m && !isSharedMaterial(m, sharedMats)) {
+            const matRecord = m as unknown as Record<string, unknown>;
+            for (const tex of collectDisposableTextures(matRecord, sharedTextures)) {
+              (tex as unknown as THREE.Texture).dispose();
             }
             m.dispose();
           }
         });
+      } else if (
+        obj instanceof THREE.PointLight ||
+        obj instanceof THREE.SpotLight ||
+        obj instanceof THREE.DirectionalLight
+      ) {
+        // Shadow render targets are GPU-owned per light; release them when the
+        // zone is unmounted so stale shadow maps do not linger until renderer.dispose().
+        if (obj.shadow.map) {
+          obj.shadow.map.dispose();
+          obj.shadow.map = null;
+        }
       }
     });
   }
 
   private disposeMountedAdjacent(portalId: string) {
     const adj = this.mountedAdjacents.get(portalId);
-    if (!adj) return;
-    this.scene.remove(adj.wrapper);
-    this.disposeBuiltZone(adj.built);
-    this.mountedAdjacents.delete(portalId);
+    if (adj) {
+      this.scene.remove(adj.wrapper);
+      this.disposeBuiltZone(adj.built);
+      this.mountedAdjacents.delete(portalId);
+    }
+    const pending = this.pendingAdjacent.get(portalId);
+    if (pending) {
+      this.disposeBuiltZone(pending);
+      this.pendingAdjacent.delete(portalId);
+    }
   }
 
   private disposeAllAdjacents() {
     for (const key of Array.from(this.mountedAdjacents.keys())) {
       this.disposeMountedAdjacent(key);
     }
+    for (const key of Array.from(this.pendingAdjacent.keys())) {
+      this.disposeBuiltZone(this.pendingAdjacent.get(key)!);
+    }
+    this.pendingAdjacent.clear();
+    this.warmingAdjacent.clear();
   }
 
   private disposeCurrentZone() {
@@ -1167,6 +1526,13 @@ export class SceneEngine {
     this.hoveredDoorPortal = null;
     this.hoveredCabinet = null;
     this.hoveredCassette = null;
+    // Restore and dispose any prop highlight clones before the unmounted zone is dropped.
+    for (const prop of Array.from(this.propHighlight.keys())) {
+      this.applyPropHighlight(prop, false);
+    }
+    this.hoveredProp = null;
+    this.hoveredCreature = null;
+    this.propPulse.clear();
     // Drop cached references to the unmounted zone so disposed objects are not retained.
     this.floorSurfaceMeshes = [];
     this.cachedMinimapObstacles = [];
@@ -1217,6 +1583,48 @@ export class SceneEngine {
     }
   }
 
+  /**
+   * Build (but do not attach) the room behind a doorway ahead of the player
+   * opening it. Deferred to a macrotask so the current frame keeps rendering;
+   * the finished group is cached and reused by {@link mountAdjacentForPortal}.
+   */
+  private prewarmPortalAdjacent(portal: DoorPortalTarget): void {
+    if (this.disposed) return;
+    if (portal.targetZone === 'Z00' || portal.targetZone === this.currentZoneId) return;
+    if (
+      this.mountedAdjacents.has(portal.id) ||
+      this.pendingAdjacent.has(portal.id) ||
+      this.warmingAdjacent.has(portal.id)
+    ) {
+      return;
+    }
+    this.warmingAdjacent.add(portal.id);
+    window.setTimeout(() => {
+      this.warmingAdjacent.delete(portal.id);
+      if (this.disposed) return;
+      if (
+        this.mountedAdjacents.has(portal.id) ||
+        this.pendingAdjacent.has(portal.id)
+      ) {
+        return;
+      }
+      try {
+        const adjBuilt = buildZoneScene(
+          portal.targetZone,
+          this.mats,
+          this.currentScale,
+          this.currentQuality,
+          this.reducedMotion,
+        );
+        this.configureZoneShadows(adjBuilt.group, portal.targetZone, true);
+        this.configureZoneParticles(adjBuilt.group);
+        this.pendingAdjacent.set(portal.id, adjBuilt);
+      } catch {
+        // Leave the fallback synchronous build path intact if warm-up fails.
+      }
+    }, 0);
+  }
+
   private mountAdjacentForPortal(portal: DoorPortalTarget): MountedAdjacentRoom | null {
     const existing = this.mountedAdjacents.get(portal.id);
     if (existing) return existing;
@@ -1234,8 +1642,18 @@ export class SceneEngine {
       }
     }
 
-    const adjBuilt = buildZoneScene(portal.targetZone, this.mats, this.currentScale, this.currentQuality);
+    const pending = this.pendingAdjacent.get(portal.id);
+    const adjBuilt = pending ??
+      buildZoneScene(
+        portal.targetZone,
+        this.mats,
+        this.currentScale,
+        this.currentQuality,
+        this.reducedMotion,
+      );
+    if (pending) this.pendingAdjacent.delete(portal.id);
     this.configureZoneShadows(adjBuilt.group, portal.targetZone, true);
+    this.configureZoneParticles(adjBuilt.group);
     if (this.latestSaveState) {
       adjBuilt.onPuzzleStateSync?.(this.latestSaveState, this.loopLevel);
     }
@@ -1341,26 +1759,13 @@ export class SceneEngine {
 
     // Re-resolve player collision immediately so expanding open drawers never trap or clip the camera
     if (this.playMode && this.currentZone) {
-      const obstacles = getActiveZoneColliders(this.currentZone);
-      const openApertures: OpenDoorAperture[] = [];
-      for (const p of this.currentZone.doorPortals ?? []) {
-        if (p.openProgress > 0.55 && this.mountedAdjacents.has(p.id)) {
-          openApertures.push({
-            id: p.id,
-            side: p.side,
-            targetZone: p.targetZone,
-            wallPosition: p.wallPosition,
-            normal: p.normal,
-            width: p.width,
-            floorY: p.floorY,
-          });
-        }
-      }
+      const obstacles = getActiveZoneColliders(this.currentZone, this.scratchObstacles);
+      collectOpenApertures(this.currentZone.doorPortals, this.mountedAdjacents, this.scratchApertures);
       const clamped = clampToWalkBounds(
         this.fpState.x,
         this.fpState.z,
         this.walkBounds,
-        openApertures,
+        this.scratchApertures,
         obstacles,
       );
       this.fpState.x = clamped.x;
@@ -1380,6 +1785,18 @@ export class SceneEngine {
           : `開啟檔案櫃（展開全部抽屜）：${cabinet.label}`,
       );
     }
+  }
+
+  /** Inspect a pocket prop: start a short visual pulse, keep the highlight, fire the inspect callback. */
+  private inspectProp(prop: InspectablePropTarget): void {
+    this.propPulse.set(prop.group, 1);
+    this.applyPropHighlight(prop, true);
+    this.callbacks.onInspectProp?.(prop);
+  }
+
+  /** Inspect a zone aberration: fire the creature callback only. No prop gold clone, no pulse. */
+  private inspectCreature(creature: InspectablePropTarget): void {
+    this.callbacks.onInspectCreature?.(creature);
   }
 
   public toggleCassette(cassette: CassetteTapeTarget) {
@@ -1494,9 +1911,8 @@ export class SceneEngine {
     this.scene.background = new THREE.Color(adj.built.backgroundColor);
     this.ambientLight.color.setHex(adj.built.ambientColor);
     this.ambientLight.intensity = adj.built.ambientIntensity * 0.42;
-    this.keyFillHemi.intensity = 0.08 * qp.envMapIntensityMultiplier;
-    const baseEnv =
-      this.currentZoneId === 'Z21' || this.currentZoneId === 'Z29' ? 0.2 : 0.13;
+    this.keyFillHemi.intensity = resolveHemiFill(0.08, qp);
+    const baseEnv = resolveBaseEnvironmentIntensity(this.currentZoneId);
     this.scene.environmentIntensity = baseEnv * qp.envMapIntensityMultiplier;
     this.applyLoopAtmosphere();
     this.applyFirstPersonCameraTransform();
@@ -1507,11 +1923,49 @@ export class SceneEngine {
     this.callbacks.onZonePromoted?.(this.currentZoneId, ZONE_MAP[this.currentZoneId].name);
   }
 
+  /**
+   * Small floor/wall details (loose pages, folders, flakes, droplets, cloth) are too small to
+   * read a real-time shadow; excluding them from shadow-caster rendering trims the shadow-map
+   * pass without losing contact shadows on hero furniture and architectural props.
+   */
+  private isSmallDetailMesh(mesh: THREE.Mesh): boolean {
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const box = geo.boundingBox;
+    if (!box) return false;
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    size.multiply(mesh.scale);
+    if (size.y <= 0.06 && Math.max(size.x, size.z) <= 0.45) return true;
+    return false;
+  }
+
+  /**
+   * Engine-level particle visibility guard. Every builder / dressing site tags
+   * its `THREE.Points` atmosphere meshes with `userData.isAtmosphereParticles`;
+   * this traversal toggles visibility from the pure `resolveParticlesEnabled`
+   * decision so a software-GL context or a profile that gates particles off
+   * never leaves stray motes rendering. Static particle positions are kept;
+   * reduced-motion only suppresses drift animation in the animate loop.
+   */
+  private configureZoneParticles(group: THREE.Group): void {
+    const qp = getQualityProfile(this.currentQuality);
+    const enabled = resolveParticlesEnabled({
+      isSoftwareGl: this.isSoftwareGl,
+      enableParticles: qp.enableParticles,
+    });
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Points && obj.userData.isAtmosphereParticles === true) {
+        obj.visible = enabled;
+      }
+    });
+  }
+
   private configureZoneShadows(group: THREE.Group, zoneId: ZoneId, isAdjacent = false) {
     const qp = getQualityProfile(this.currentQuality);
     const allowShadows = !this.isSoftwareGl && qp.enableShadows && !isAdjacent;
     let shadowCasters = 0;
-    const maxShadowLights = qp.detailTier === 3 ? 3 : qp.detailTier === 2 ? 2 : 1;
+    const maxShadowLights = qp.maxShadowLights;
 
     // 1) Enable real-time shadow casting & receiving on solid interior architectural props
     group.traverse((obj) => {
@@ -1524,16 +1978,16 @@ export class SceneEngine {
         const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         const isInvisibleOrTransparent = !obj.visible || !mat || mat.visible === false || mat.transparent === true;
         const isFlatPlane = obj.geometry instanceof THREE.PlaneGeometry || obj.geometry instanceof THREE.CircleGeometry;
+        const noShadowCast = obj.userData.noShadowCast === true;
+        const castsShadow = !noShadowCast && !isFlatPlane && !this.isSmallDetailMesh(obj);
         if (!isInvisibleOrTransparent) {
           obj.receiveShadow = allowShadows;
-          if (!isFlatPlane && allowShadows) {
-            obj.castShadow = true;
-          }
+          obj.castShadow = allowShadows && castsShadow;
         }
       }
     });
 
-    // 2) Calibrate interior practical lights for moody survival-horror contrast & configure PCF shadows
+    // 2) Calibrate interior practical lights for moody survival-horror contrast & configure profile-driven PCF shadows
     group.traverse((obj) => {
       if (obj instanceof THREE.PointLight || obj instanceof THREE.SpotLight || obj instanceof THREE.DirectionalLight) {
         if (zoneId !== 'Z00' && (obj instanceof THREE.PointLight || obj instanceof THREE.SpotLight)) {
@@ -1542,11 +1996,21 @@ export class SceneEngine {
             obj.userData.horrorCalibrated = true;
           }
         }
-        if (allowShadows && obj.castShadow && shadowCasters < maxShadowLights) {
-          obj.shadow.mapSize.set(qp.shadowMapSize, qp.shadowMapSize);
-          obj.shadow.bias = -0.0006;
-          obj.shadow.normalBias = 0.022;
-          obj.shadow.radius = 2.5;
+        const shadow = resolveShadowSettings({
+          isSoftwareGl: this.isSoftwareGl,
+          enableShadows: qp.enableShadows,
+          maxShadowLights,
+          shadowCasters,
+          shadowMapSize: qp.shadowMapSize,
+          shadowRadius: qp.shadowRadius,
+          shadowNormalBias: qp.shadowNormalBias,
+          shadowBias: qp.shadowBias,
+        });
+        if (allowShadows && obj.castShadow && shadow.castShadow) {
+          obj.shadow.mapSize.set(shadow.shadowMapSize, shadow.shadowMapSize);
+          obj.shadow.bias = shadow.bias;
+          obj.shadow.normalBias = shadow.normalBias;
+          obj.shadow.radius = shadow.radius;
           if (obj instanceof THREE.PointLight || obj instanceof THREE.SpotLight) {
             obj.shadow.camera.near = 0.25;
             obj.shadow.camera.far = Math.max(12, Math.min(24, obj.distance || 18));
@@ -1563,8 +2027,7 @@ export class SceneEngine {
       }
     });
 
-    // 3) Add a restrained oblique architectural raking SpotLight in interior zones
-    // to carve real-time chiaroscuro contrast across concrete normal relief, cables, and wet puddles
+    // 3) Add a restrained oblique architectural raking SpotLight in interior zones    // to carve real-time chiaroscuro contrast across concrete normal relief, cables, and wet puddles
     if (zoneId !== 'Z00' && !isAdjacent) {
       const box = new THREE.Box3().setFromObject(group);
       const size = new THREE.Vector3();
@@ -1573,9 +2036,7 @@ export class SceneEngine {
       box.getCenter(center);
 
       if (size.x > 0.5 && size.y > 0.5 && size.z > 0.5) {
-        const warmZones = new Set<ZoneId>(['Z01', 'Z05', 'Z06', 'Z10', 'Z22', 'Z23', 'Z28', 'Z29']);
-        const redZones = new Set<ZoneId>(['Z18', 'Z19', 'Z27']);
-        const rakeColor = redZones.has(zoneId) ? 0xc26e60 : warmZones.has(zoneId) ? 0xd9b382 : 0xa9c0d1;
+        const rakeColor = resolveRakeSpotColor(zoneId);
         const diag = Math.hypot(size.x, size.z);
         const rakeIntensity = qp.detailTier === 3 ? 0.92 : qp.detailTier === 2 ? 0.72 : 0.54;
 
@@ -1598,12 +2059,22 @@ export class SceneEngine {
           center.z - Math.min(size.z * 0.22, 2.8),
         );
 
-        if (allowShadows && shadowCasters < maxShadowLights) {
+        const rakeShadow = resolveShadowSettings({
+          isSoftwareGl: this.isSoftwareGl,
+          enableShadows: qp.enableShadows,
+          maxShadowLights,
+          shadowCasters,
+          shadowMapSize: qp.shadowMapSize,
+          shadowRadius: Math.min(qp.shadowRadius + 0.1, 4.0),
+          shadowNormalBias: qp.shadowNormalBias,
+          shadowBias: qp.shadowBias,
+        });
+        if (allowShadows && rakeShadow.castShadow) {
           rakingSpot.castShadow = true;
-          rakingSpot.shadow.mapSize.set(qp.shadowMapSize, qp.shadowMapSize);
-          rakingSpot.shadow.bias = -0.0005;
-          rakingSpot.shadow.normalBias = 0.022;
-          rakingSpot.shadow.radius = 2.6;
+          rakingSpot.shadow.mapSize.set(rakeShadow.shadowMapSize, rakeShadow.shadowMapSize);
+          rakingSpot.shadow.bias = rakeShadow.bias;
+          rakingSpot.shadow.normalBias = rakeShadow.normalBias;
+          rakingSpot.shadow.radius = rakeShadow.radius;
           rakingSpot.shadow.camera.near = 0.35;
           rakingSpot.shadow.camera.far = Math.max(12, Math.min(26, diag * 1.2));
           shadowCasters++;
@@ -1643,22 +2114,29 @@ export class SceneEngine {
     const qp = getQualityProfile(this.currentQuality);
     this.mats.applyQualityProfile(qp);
 
-    const built = buildZoneScene(zoneId, this.mats, this.currentScale, this.currentQuality);
+    const built = buildZoneScene(
+      zoneId,
+      this.mats,
+      this.currentScale,
+      this.currentQuality,
+      this.reducedMotion,
+    );
     this.configureZoneShadows(built.group, zoneId);
+    this.configureZoneParticles(built.group);
     this.currentZone = built;
     this.scene.add(built.group);
 
     this.scene.background = new THREE.Color(built.backgroundColor);
     this.ambientLight.color.setHex(built.ambientColor);
     this.ambientLight.intensity = zoneId === 'Z00' ? built.ambientIntensity * 0.65 : built.ambientIntensity * 0.42;
-    this.keyFillHemi.intensity = zoneId === 'Z00' ? 0.24 : 0.08 * qp.envMapIntensityMultiplier;
+    this.keyFillHemi.intensity = zoneId === 'Z00' ? 0.24 : resolveHemiFill(0.08, qp);
     this.applyLoopAtmosphere();
 
     if (this.latestSaveState) {
       built.onPuzzleStateSync?.(this.latestSaveState, this.loopLevel);
     }
 
-    const baseEnv = zoneId === 'Z00' ? 0.34 : zoneId === 'Z21' || zoneId === 'Z29' ? 0.20 : 0.13;
+    const baseEnv = resolveBaseEnvironmentIntensity(zoneId);
     this.scene.environmentIntensity = baseEnv * qp.envMapIntensityMultiplier;
     this.renderer.toneMappingExposure = qp.exposure;
     this.renderer.domElement.style.cursor = this.playMode ? 'crosshair' : 'grab';
@@ -1819,8 +2297,10 @@ export class SceneEngine {
     _right.crossVectors(_lookDir, this.camera.up).normalize();
 
     // Slightly offset to right-hand hip/shoulder with subtle breathing sway
-    const swayX = Math.sin(elapsed * 1.9) * 0.014;
-    const swayY = Math.cos(elapsed * 1.3) * 0.01;
+    const safeElapsed = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+    const safeDelta = Number.isFinite(delta) && delta > 0 ? delta : 0.016;
+    const swayX = Math.sin(safeElapsed * 1.9) * 0.014;
+    const swayY = Math.cos(safeElapsed * 1.3) * 0.01;
     _flashPos
       .copy(this.camera.position)
       .addScaledVector(_right, 0.17 + swayX)
@@ -1835,11 +2315,166 @@ export class SceneEngine {
       this.flashlightTarget.position.copy(_flashTarget);
       this.flashlightSnap = false;
     } else {
-      const k = 1 - Math.exp(-18 * delta);
+      const k = 1 - Math.exp(-18 * safeDelta);
       this.flashlight.position.lerp(_flashPos, k);
       this.flashlightTarget.position.lerp(_flashTarget, k);
     }
     this.flashlightTarget.updateMatrixWorld();
+  }
+
+  private resolvePrefersReducedMotion(): boolean {
+    return resolveReducedMotionMatches(resolveReducedMotionMediaQuery(window));
+  }
+
+  /**
+   * Reduced-motion `change` callback: re-reads the current `matches` flag and
+   * recomputes the menu motion params through the same resolveMenuMotionParams
+   * path used when entering the backdrop. No-ops once disposed.
+   */
+  private handleReducedMotionChange = () => {
+    if (this.disposed) return;
+    this.reducedMotion = resolveReducedMotionMatches(this.reducedMotionMediaQuery);
+    this.menuMotion = resolveMenuMotionParams({
+      reducedMotion: this.reducedMotion,
+      quality: this.currentQuality,
+    });
+  };
+
+  /** Register the reduced-motion `change` listener once; safe no-op without matchMedia. */
+  private attachReducedMotionListener(): void {
+    const mql = resolveReducedMotionMediaQuery(window);
+    this.reducedMotionMediaQuery = mql;
+    if (!mql) return;
+    const onChange = this.handleReducedMotionChange;
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+    } else {
+      const legacyAdd = (mql as { addListener?: unknown }).addListener;
+      if (typeof legacyAdd === 'function') {
+        (legacyAdd as (listener: typeof onChange) => void).call(mql, onChange);
+      }
+    }
+  }
+
+  /** Detach the reduced-motion `change` listener, pairing the constructor attach. */
+  private detachReducedMotionListener(): void {
+    const mql = this.reducedMotionMediaQuery;
+    if (!mql) return;
+    const onChange = this.handleReducedMotionChange;
+    if (typeof mql.removeEventListener === 'function') {
+      mql.removeEventListener('change', onChange);
+    } else {
+      const legacyRemove = (mql as { removeListener?: unknown }).removeListener;
+      if (typeof legacyRemove === 'function') {
+        (legacyRemove as (listener: typeof onChange) => void).call(mql, onChange);
+      }
+    }
+    this.reducedMotionMediaQuery = null;
+  }
+
+  private applyMenuCamera(elapsed: number): void {
+    const drift = computeCameraDrift(elapsed, this.menuMotion);
+    this.camera.position.set(
+      this.menuCamBase.x + drift.x,
+      this.menuCamBase.y + drift.y,
+      this.menuCamBase.z + drift.z,
+    );
+    const yaw = computeSwayAngle(elapsed, this.menuMotion, 0);
+    const pitch = computeSwayAngle(elapsed, this.menuMotion, 1.7);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(pitch, this.menuBaseYaw + yaw, 0);
+  }
+
+  /**
+   * Switch to the fixed-camera main-menu 3D atmosphere: unmounts the current
+   * zone through the existing dispose path, assembles the lightweight horror
+   * corridor backdrop, locks the camera to one eye-height viewpoint (only the
+   * pure-function periodic drift / micro-sway), and disables orbit controls and
+   * pointer/WASD input.
+   */
+  public enterMenuBackdrop(): void {
+    if (this.menuMode) return;
+    this.disposeCurrentZone();
+    this.wakeActive = false;
+    this.transitionActive = false;
+    this.freeWalk = false;
+
+    this.reducedMotion = this.resolvePrefersReducedMotion();
+    const reducedMotion = this.reducedMotion;
+    this.menuMotion = resolveMenuMotionParams({ reducedMotion, quality: this.currentQuality });
+
+    this.menuBackdrop = createMenuBackdrop(this.mats, {
+      reducedMotion,
+      quality: this.currentQuality,
+    });
+    this.scene.add(this.menuBackdrop.group);
+
+    // Locked backdrop atmosphere: ambient 0x1a1a22/0.35 over the dark baseline.
+    this.scene.background = new THREE.Color(0x0b0c0e);
+    this.scene.fog = null;
+    this.ambientLight.color.setHex(0x1a1a22);
+    this.ambientLight.intensity = 0.35;
+    this.keyFillHemi.color.setHex(0x46576b);
+    this.keyFillHemi.groundColor.setHex(0x161210);
+    this.keyFillHemi.intensity = 0.08;
+    this.scene.environmentIntensity = 0.14;
+
+    // Fixed viewpoint near eye height, looking down the corridor.
+    this.menuCamBase.set(0, 1.62, 2.2);
+    this.menuCamTarget.set(0, 1.45, -6.0);
+    _forward.subVectors(this.menuCamTarget, this.menuCamBase);
+    this.menuBaseYaw = Math.atan2(_forward.x, _forward.z);
+
+    this.camera.position.copy(this.menuCamBase);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(0, this.menuBaseYaw, 0);
+    this.camera.fov = 68;
+    this.camera.updateProjectionMatrix();
+
+    this.controls.enabled = false;
+    this.releasePointerLock();
+    this.clearInputState();
+    this.menuMode = true;
+    this.renderer.domElement.style.cursor = 'default';
+  }
+
+  /**
+   * Tear down the menu backdrop: dispose every backdrop geometry / material /
+   * particle, restore the engine baseline ambient and background, then rebuild
+   * the baseline Z01 room through the existing loadZone path so the subsequent
+   * wake flow always holds a constructed zone (no empty/black frame, no double
+   * backdrop). loadZone re-resets walkBounds, spatial caches, crosshair/hover
+   * targets and the footstep tracker on this path.
+   */
+  public exitMenuBackdrop(): void {
+    if (!this.menuMode) return;
+    this.menuMode = false;
+
+    if (this.menuBackdrop) {
+      this.scene.remove(this.menuBackdrop.group);
+      this.menuBackdrop.dispose();
+      this.menuBackdrop = null;
+    }
+
+    // Restore constructor baseline lighting / background before rebuilding room.
+    this.scene.background = new THREE.Color(0x0b0c0e);
+    this.scene.fog = null;
+    this.ambientLight.color.setHex(0x14161c);
+    this.ambientLight.intensity = 0.16;
+    this.keyFillHemi.color.setHex(0x46576b);
+    this.keyFillHemi.groundColor.setHex(0x161210);
+    this.keyFillHemi.intensity = 0.08;
+    this.scene.environmentIntensity = 0.14;
+
+    // Rebuild baseline Z01: beginWakeCutscene only reloads when currentZoneId
+    // differs from 'Z01', so without this the wake pose would mount on an
+    // empty scene. This call reuses disposeCurrentZone → buildZoneScene and
+    // restores the boot-time room framing.
+    this.loadZone('Z01', 'main', true);
+
+    this.controls.enabled = true;
+    this.clearInputState();
+    this.renderer.domElement.style.cursor = this.playMode ? 'crosshair' : 'grab';
   }
 
   /**
@@ -2126,6 +2761,14 @@ export class SceneEngine {
       this.toggleCassette(this.activeCrosshairCassette);
       return true;
     }
+    if (this.activeCrosshairProp) {
+      this.inspectProp(this.activeCrosshairProp);
+      return true;
+    }
+    if (this.activeCrosshairCreature) {
+      this.inspectCreature(this.activeCrosshairCreature);
+      return true;
+    }
     return false;
   }
 
@@ -2388,29 +3031,54 @@ export class SceneEngine {
       this.scene.fog = null;
       return;
     }
-    const extraFog = (this.loopLevel - 1) * 0.0085;
-    const density = this.currentZone.baseFogDensity + extraFog;
+    const qp = getQualityProfile(this.currentQuality);
+    const { fogDensity, ambientIntensity: ambient } = resolveLoopAtmosphereScalars(
+      this.currentZone.baseFogDensity,
+      this.currentZone.ambientIntensity,
+      this.loopLevel,
+    );
+    const scaledFog = resolveFogDensity(fogDensity, qp);
     const fogTint = new THREE.Color(this.currentZone.fogColor);
-    // Subtle multi-loop spectral drift: Loop 3+ colder/desaturated, Loop 5 faintly warmer dusk gold
-    if (this.loopLevel === 3 || this.loopLevel === 4) {
-      fogTint.lerp(new THREE.Color(0x0b121c), 0.16 * (this.loopLevel - 2));
-    } else if (this.loopLevel === 5) {
-      fogTint.lerp(new THREE.Color(0x1c1710), 0.24);
+    const { tintHex, tintLerp } = resolveLoopFogTintDrift(this.loopLevel);
+    if (tintHex !== null) {
+      fogTint.lerp(new THREE.Color(tintHex), tintLerp);
     }
-    this.scene.fog = new THREE.FogExp2(fogTint.getHex(), density);
-    this.ambientLight.intensity = Math.max(0.06, this.currentZone.ambientIntensity * 0.42 - (this.loopLevel - 1) * 0.018);
+    this.scene.fog = new THREE.FogExp2(fogTint.getHex(), scaledFog);
+    // Keep the background in the same drift family as the fog so the horizon
+    // seam stays continuous; the background lerps at half the fog coefficient
+    // so authored room darkness is not washed out by the loop tint.
+    if (this.currentZone.backgroundColor !== undefined) {
+      const bgTint = new THREE.Color(this.currentZone.backgroundColor);
+      if (tintHex !== null) {
+        bgTint.lerp(new THREE.Color(tintHex), tintLerp * 0.5);
+      }
+      this.scene.background = bgTint;
+    }
+    this.ambientLight.intensity = ambient;
   }
 
   private renderFrame() {
     const qp = getQualityProfile(this.currentQuality);
-    if (!this.isSoftwareGl && this.composer && qp.enablePostProcessing) {
+    const composer = this.composer;
+    if (
+      composer &&
+      resolveRenderPath({
+        isSoftwareGl: this.isSoftwareGl,
+        hasComposer: true,
+        enablePostProcessing: qp.enablePostProcessing,
+      }) === 'composer'
+    ) {
       try {
-        this.composer.render();
+        composer.render();
         return;
       } catch {
-        this.composer.dispose();
-        this.composer = null;
-        this.bloomPass = null;
+        const fallback = resolveComposerFailureFallback();
+        composer?.dispose();
+        // Release the old bloom pass's internal render targets before dropping the
+        // reference; composer.dispose() does not own pass GPU resources.
+        this.bloomPass?.dispose();
+        this.composer = fallback.composer;
+        this.bloomPass = fallback.bloomPass;
       }
     }
     this.renderer.render(this.scene, this.camera);
@@ -2436,17 +3104,7 @@ export class SceneEngine {
     root: THREE.Object3D,
   ): Array<{ mat: THREE.Material; field: string; tex: THREE.Texture | null }> {
     const backups: Array<{ mat: THREE.Material; field: string; tex: THREE.Texture | null }> = [];
-    const mapFields = [
-      'map',
-      'normalMap',
-      'roughnessMap',
-      'metalnessMap',
-      'aoMap',
-      'emissiveMap',
-      'alphaMap',
-      'bumpMap',
-      'displacementMap',
-    ] as const;
+    const mapFields: readonly string[] = MATERIAL_MAP_FIELDS;
 
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -2548,6 +3206,23 @@ export class SceneEngine {
       const delta = Math.min(Math.max(0.001, (nowMs - this.lastFrameMs) / 1000), 0.1);
       this.lastFrameMs = nowMs;
       const elapsed = (nowMs - this.startMs) / 1000;
+      const safeElapsed = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+
+      if (this.menuMode) {
+        // Backdrop animation pauses while the tab is hidden; elapsed is not
+        // advanced for the backdrop tick in that case.
+        if (shouldAdvanceAnimation(document.hidden)) {
+          this.menuBackdrop?.tick(elapsed, delta);
+          this.applyMenuCamera(elapsed);
+        }
+        this.renderFrame();
+        if (this.isSoftwareGl) {
+          this.afterDraw(tick);
+        } else {
+          this.frameId = requestAnimationFrame(tick);
+        }
+        return;
+      }
 
       if (this.wakeActive) {
         this.updateWakeCutscene(nowMs);
@@ -2561,33 +3236,26 @@ export class SceneEngine {
 
         const sprint = this.virtualSprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
-        // Build navigable open-doorway apertures so the player can physically walk through open doors
-        const openApertures: OpenDoorAperture[] = [];
-        if (this.currentZone?.doorPortals) {
-          for (const p of this.currentZone.doorPortals) {
-            if (p.openProgress > 0.55 && this.mountedAdjacents.has(p.id)) {
-              openApertures.push({
-                id: p.id,
-                side: p.side,
-                targetZone: p.targetZone,
-                wallPosition: p.wallPosition,
-                normal: p.normal,
-                width: p.width,
-                floorY: p.floorY,
-              });
-            }
-          }
-        }
+        // Build navigable open-doorway apertures so the player can physically walk through open doors.
+        // The reused scratch list is cleared and refilled here every frame (no per-frame array alloc).
+        collectOpenApertures(this.currentZone?.doorPortals, this.mountedAdjacents, this.scratchApertures);
 
         const prevX = this.fpState.x;
         const prevZ = this.fpState.z;
-        const activeColliders = getActiveZoneColliders(this.currentZone);
+        const activeColliders = getActiveZoneColliders(this.currentZone, this.scratchObstacles);
         const step = stepFirstPersonMotion(
           this.fpState,
-          { forward: fwd, right, sprint, crouch: this.crouching, headBob: this.headBobEnabled },
+          {
+            forward: fwd,
+            right,
+            sprint,
+            crouch: this.crouching,
+            headBob: this.headBobEnabled,
+            reducedMotion: this.reducedMotion,
+          },
           this.walkBounds,
           delta,
-          openApertures,
+          this.scratchApertures,
           activeColliders,
         );
         this.fpState = step.nextState;
@@ -2598,7 +3266,7 @@ export class SceneEngine {
         const crossed = detectPortalThresholdCrossing(
           this.fpState.x,
           this.fpState.z,
-          openApertures,
+          this.scratchApertures,
         );
         if (crossed) {
           this.promoteAdjacentZone(crossed.id);
@@ -2662,7 +3330,7 @@ export class SceneEngine {
         }
 
         if (this.keys.size > 0) {
-          const speed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 5.2 : 2.8) * delta;
+          const speed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? FREE_CAMERA_SPRINT_SPEED : FREE_CAMERA_WALK_SPEED) * delta;
           this.camera.getWorldDirection(_forward);
           if (this.currentZoneId !== 'Z00' && (this.freeWalk || this.currentZoneId !== 'Z03')) {
             _forward.y = 0;
@@ -2691,34 +3359,61 @@ export class SceneEngine {
       }
 
       if (this.mats.puddleWater.normalMap) {
-        this.mats.puddleWater.normalMap.offset.set(elapsed * 0.015, Math.sin(elapsed * 0.35) * 0.012);
+        const puddleT = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+        this.mats.puddleWater.normalMap.offset.set(puddleT * 0.015, Math.sin(puddleT * 0.35) * 0.012);
       }
 
       // Smoothly animate hinged doors and keep mounted adjacent rooms alive in real time
       if (this.currentZone) {
-        this.currentZone.animate(elapsed, delta, this.loopLevel);
+        this.currentZone.animate(safeElapsed, delta, this.loopLevel);
         if (this.currentZone.cassettePlayers) {
           for (const cassette of this.currentZone.cassettePlayers) {
             spinCassetteReels(cassette, delta);
           }
         }
+        if (this.currentZone.inspectableProps) {
+          for (const prop of this.currentZone.inspectableProps) {
+            const rawPulse = this.propPulse.get(prop.group) ?? 0;
+            const pulse = Number.isFinite(rawPulse) && rawPulse > 0 ? rawPulse : 0;
+            if (pulse <= 0) {
+              this.propPulse.delete(prop.group);
+              continue;
+            }
+            const next = pulse - delta / 1.2;
+            if (next <= 0) {
+              this.propPulse.delete(prop.group);
+              tickInspectProp(prop.group, 0);
+            } else {
+              this.propPulse.set(prop.group, next);
+              tickInspectProp(prop.group, next);
+            }
+          }
+        }
         if (this.currentZone.doorPortals) {
           for (const p of this.currentZone.doorPortals) {
-            const target = p.isOpen ? 1 : 0;
-            if (Math.abs(p.openProgress - target) > 0.002) {
-              p.openProgress = THREE.MathUtils.damp(p.openProgress, target, 9.5, delta);
-              if (Math.abs(p.openProgress - target) <= 0.005) {
+            // Warm-build the adjacent room once the player gets close, so the
+            // click-to-open path does not block on a full zone reconstruction.
+            const [px, , pz] = p.position;
+            const dx = px - this.fpState.x;
+            const dz = pz - this.fpState.z;
+            if (!p.isOpen && dx * dx + dz * dz < 4.5 * 4.5) {
+              this.prewarmPortalAdjacent(p);
+            }
+            const target = portalTarget(p.isOpen);
+            if (needsDamp(p.openProgress, target)) {
+              p.openProgress = dampProgress(p.openProgress, target, PORTAL_DAMPING, delta);
+              if (snapToTarget(p.openProgress, target)) {
                 p.openProgress = target;
               }
               this.applyDoorPortalTransform(p, p.openProgress);
               if (p.doorSlitMesh) {
-                p.doorSlitMesh.visible = p.openProgress < 0.06;
+                p.doorSlitMesh.visible = slitVisible(p.openProgress);
               }
               for (const occ of p.occluderMeshes) {
-                occ.visible = p.openProgress < 0.04;
+                occ.visible = occluderVisible(p.openProgress);
               }
             }
-            if (!p.isOpen && p.openProgress <= 0.005 && this.mountedAdjacents.has(p.id)) {
+            if (shouldReleaseMounted(p.isOpen, p.openProgress, this.mountedAdjacents.has(p.id))) {
               this.disposeMountedAdjacent(p.id);
             }
           }
@@ -2726,9 +3421,10 @@ export class SceneEngine {
       }
 
       for (const adj of this.mountedAdjacents.values()) {
-        adj.built.animate(elapsed, delta, this.loopLevel);
+        adj.built.animate(safeElapsed, delta, this.loopLevel);
       }
 
+      this.adaptPerformance(delta);
       this.renderFrame();
 
       if (this.isSoftwareGl) {
@@ -2769,13 +3465,20 @@ export class SceneEngine {
     this.scene.remove(this.flashlight, this.flashlightTarget);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.detachReducedMotionListener();
     this.minimapPoseListeners.clear();
     this.controls.removeEventListener('start', this.handleControlStart);
     this.controls.dispose();
+    this.exitMenuBackdrop();
     this.disposeCurrentZone();
+    // composer.dispose() does not own pass GPU resources: release the bloom
+    // pass's internal render targets explicitly before dropping the composer.
+    this.bloomPass?.dispose();
+    this.bloomPass = null;
     this.composer?.dispose();
     this.mats.dispose();
-    this.envTexture.dispose();
+    this.envTexture?.dispose();
+    this.envTexture = null;
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

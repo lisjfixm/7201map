@@ -22,6 +22,9 @@ export interface AdjacentRoomTransform {
 export const PORTAL_CROSS_DEPTH = DOOR_WALL_THICKNESS * 0.72; // ~0.173m into 0.24m doorway throat
 
 export function normalizeAngle(rad: number): number {
+  // Non-finite input would otherwise spin forever on ±Infinity or leak NaN
+  // through the rotation math; degrade to the neutral zero heading instead.
+  if (!Number.isFinite(rad)) return 0;
   let a = rad;
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -76,6 +79,8 @@ export function rotateVecY(
   v: readonly [number, number, number],
   angleY: number,
 ): [number, number, number] {
+  // A non-finite angle would inject NaN through cos/sin; treat it as a zero turn.
+  if (!Number.isFinite(angleY)) return [v[0], v[1], v[2]];
   const c = Math.cos(angleY);
   const s = Math.sin(angleY);
   return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
@@ -222,12 +227,19 @@ export function detectPortalThresholdCrossing(
   openApertures: readonly OpenDoorAperture[],
   crossDepth = PORTAL_CROSS_DEPTH,
 ): OpenDoorAperture | null {
+  // Degenerate player coordinates or a corrupt threshold depth must never
+  // register a phantom crossing; fall back to "still inside the room". A
+  // non-positive penetration depth is also corrupt: it would move the trigger
+  // plane inward and let a near-plane step promote the adjacent room early.
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const safeDepth =
+    Number.isFinite(crossDepth) && crossDepth > 0 ? crossDepth : PORTAL_CROSS_DEPTH;
   for (const ap of openApertures) {
     const dx = x - ap.wallPosition[0];
     const dz = z - ap.wallPosition[2];
     // Signed depth outward past the wall plane (positive when stepping out of current room)
     const outwardDepth = -(dx * ap.normal[0] + dz * ap.normal[2]);
-    if (outwardDepth < crossDepth) continue;
+    if (outwardDepth < safeDepth) continue;
 
     // Lateral offset along the doorway width
     const lateral =

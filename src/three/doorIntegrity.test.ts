@@ -107,12 +107,14 @@ test('createDoorAssembly keeps every sub-part rigidly attached and bounded acros
   }
 });
 
-test('all 32 zones have properly oriented, wall-seated, carved, unobstructed doorways across F0 and A', () => {
+test('every non-blueprint zone has properly oriented, wall-seated, carved, unobstructed doorways across F0 and A', () => {
   const mats = createMockMaterials();
+  const visited = new Set<string>();
 
   for (const preset of ['F0', 'A'] as const) {
     for (const spec of Object.values(ZONE_MAP)) {
       if (spec.id === 'Z00') continue;
+      visited.add(spec.id);
 
       const built = buildZoneScene(spec.id, mats, preset, 'standard');
       built.group.updateMatrixWorld(true);
@@ -224,5 +226,44 @@ test('all 32 zones have properly oriented, wall-seated, carved, unobstructed doo
         }
       }
     }
+  }
+
+  const expected = new Set(Object.keys(ZONE_MAP).filter((id) => id !== 'Z00'));
+  assert.deepEqual([...visited].sort(), [...expected].sort(), 'door sweep must cover every non-blueprint zone');
+});
+
+test('R15 door assembly carries frame seals, hinge anchors and leaf border layers inside the doorway baseline', () => {
+  const mats = createMockMaterials();
+  const width = 0.95;
+  const height = 2.1;
+
+  for (const style of ALL_STYLES) {
+    const door = createDoorAssembly(mats, { style, width, height });
+    door.updateMatrixWorld(true);
+
+    const seals: THREE.Mesh[] = [];
+    const anchors: THREE.Mesh[] = [];
+    const borders: THREE.Mesh[] = [];
+    door.traverse((c) => {
+      if (c.userData.isDoorSeal) seals.push(c as THREE.Mesh);
+      if (c.userData.isHingeAnchor) anchors.push(c as THREE.Mesh);
+      if (c.userData.isLeafBorder) borders.push(c as THREE.Mesh);
+    });
+
+    assert.equal(seals.length, 3, `${style} should have two jamb seals + one header seal`);
+    assert.ok(borders.length >= 4, `${style} should have leaf border stiles/rails`);
+    const expectedAnchors = style === 'sliding' ? 0 : style === 'doubleChoice' ? 6 : 3;
+    assert.equal(anchors.length, expectedAnchors, `${style} hinge anchor plates`);
+
+    const box = new THREE.Box3().setFromObject(door);
+    const size = box.getSize(new THREE.Vector3());
+    assert.ok(Number.isFinite(size.x) && Number.isFinite(size.y) && Number.isFinite(size.z));
+    assert.ok(box.min.y >= -1e-6, `${style} door does not sink below the floor`);
+    // Frame posts + seals sit just outside the 0.95 × 2.1 m opening; the
+    // sliding overhead rail already projects ~0.12 m past each jamb, so the
+    // group X budget leaves room for that pre-existing rail.
+    assert.ok(size.x <= width + 0.4, `${style} door X extent ${size.x.toFixed(3)} exceeds doorway baseline`);
+    assert.ok(size.y <= height + 0.15, `${style} door Y extent ${size.y.toFixed(3)} exceeds doorway baseline`);
+    assert.ok(size.z <= 0.24, `${style} door Z thickness ${size.z.toFixed(3)} looks detached`);
   }
 });

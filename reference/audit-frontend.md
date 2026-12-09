@@ -2,8 +2,8 @@
 
 - 審計範圍：`src/App.tsx`、`src/main.tsx`、`src/components/` 全部 `.tsx`、`src/index.css`
 - 審計日期：2026-11-30
-- 基線：`tsc --noEmit` 通過；`tsx --test` 53 項全綠；`VITE_BASE=/7201map/ vite build` 成功（本輪未執行 build/test，未改任何原始碼）
-- 版本三處同步已核對：`src/data/version.ts`（`vdb 0.4` / `0.4.0`）、`package.json`（`0.4.0`）、`metadata.json`（`vdb 0.4`）一致。
+- 基線：`tsc --noEmit` 通過；`tsx --test` 53 項全綠（審計當時數；vdb 0.15 基線已增至 217 項，整合時以實跑為準）；`VITE_BASE=/7201map/ vite build` 成功（本輪未執行 build/test，未改任何原始碼）
+- 版本三處同步已核對（審計當時紀錄）：`src/data/version.ts`、`package.json`、`metadata.json` 一致；其後版本已升至 `vdb 0.15` / `0.15.0`。
 
 ## 一、總覽
 
@@ -345,4 +345,4 @@
 - 開場狀態機名稱與切換方向與背景一致；App 持有 `screen/screenRef/preloadProgress`；preload 可跳過；起床 cutscene 在 SceneEngine。
 - 燈光/眼高/門尺寸相關常數未在本輪前端檔案中被改寫。
 - 音訊計數：前端未增刪 preload 清單；`bgmManager.test.ts` 14 件斷言保持不變。
-- 既有測試基線（tsc / 53 項 test / build）本輪未執行、未更動原始碼，待統一驗證。
+- 既有測試基線（tsc / 53 項 test / build，審計當時數；vdb 0.15 基線 217 項）本輪未執行、未更動原始碼，待統一驗證。

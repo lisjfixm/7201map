@@ -35,8 +35,6 @@ function enableInteractiveLayer(obj: THREE.Object3D) {
 }
 
 // --- Door motion clearance constants (metres / radians) ---------------------
-/** Hinge leaf resting ajar angle: always ≤ 0 so the leaf swings inward, never through the wall. */
-const HINGE_CLOSED_AJAR = 0;
 /** Single-leaf hinged open angle (~110°), inward swing. */
 const HINGE_OPEN_ANGLE = -1.92;
 /** Double-leaf primary open angle (~105°), counter-swinging inward. */
@@ -109,13 +107,16 @@ export function resolveSlideTravel(params: {
   roomLeft: number;
 }): SlideTravel {
   const { doorWidth, roomRight, roomLeft } = params;
-  const dir: 1 | -1 = roomRight >= roomLeft ? 1 : -1;
-  const sideClearance = dir > 0 ? roomRight : roomLeft;
-  const available = Math.max(0, sideClearance - doorWidth * 0.5 - SLIDE_CORNER_CLEARANCE);
+  const safeRight = Number.isFinite(roomRight) ? roomRight : 0;
+  const safeLeft = Number.isFinite(roomLeft) ? roomLeft : 0;
+  const dir: 1 | -1 = safeRight >= safeLeft ? 1 : -1;
+  const sideClearance = dir > 0 ? safeRight : safeLeft;
+  const safeWidth = Number.isFinite(doorWidth) && doorWidth > 0 ? doorWidth : 0;
+  const available = Math.max(0, sideClearance - safeWidth * 0.5 - SLIDE_CORNER_CLEARANCE);
   const desired = THREE.MathUtils.clamp(
-    doorWidth * SLIDE_TRAVEL_DEFAULT_RATIO,
-    doorWidth * SLIDE_TRAVEL_MIN_RATIO,
-    doorWidth * SLIDE_TRAVEL_MAX_RATIO,
+    safeWidth * SLIDE_TRAVEL_DEFAULT_RATIO,
+    safeWidth * SLIDE_TRAVEL_MIN_RATIO,
+    safeWidth * SLIDE_TRAVEL_MAX_RATIO,
   );
   return { dir, travel: Math.min(desired, available) };
 }
@@ -133,14 +134,18 @@ function createSubWallPlane(
   v0: number,
   v1: number,
 ): { geo: THREE.PlaneGeometry; cx: number; cy: number } {
-  const segW = Math.max(0.01, u1 - u0);
-  const segH = Math.max(0.01, v1 - v0);
+  const rawW = u1 - u0;
+  const rawH = v1 - v0;
+  const segW = Number.isFinite(rawW) && rawW > 0.01 ? rawW : 0.01;
+  const segH = Number.isFinite(rawH) && rawH > 0.01 ? rawH : 0.01;
   const geo = new THREE.PlaneGeometry(segW, segH);
 
-  const uMinNorm = (u0 + fullW * 0.5) / fullW;
-  const uMaxNorm = (u1 + fullW * 0.5) / fullW;
-  const vMinNorm = (v0 + fullH * 0.5) / fullH;
-  const vMaxNorm = (v1 + fullH * 0.5) / fullH;
+  const safeFullW = Number.isFinite(fullW) && fullW > 0 ? fullW : 1;
+  const safeFullH = Number.isFinite(fullH) && fullH > 0 ? fullH : 1;
+  const uMinNorm = (u0 + safeFullW * 0.5) / safeFullW;
+  const uMaxNorm = (u1 + safeFullW * 0.5) / safeFullW;
+  const vMinNorm = (v0 + safeFullH * 0.5) / safeFullH;
+  const vMaxNorm = (v1 + safeFullH * 0.5) / safeFullH;
 
   const uv = geo.attributes.uv;
   // PlaneGeometry vertices order: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right

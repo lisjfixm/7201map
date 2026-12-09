@@ -16,6 +16,7 @@ import {
 } from './Icons';
 import { ZoneMinimapOverlay } from './ZoneMinimapOverlay';
 import { detectTouchLayout } from './touchLayout';
+import { computeJoystickInput, JOYSTICK_MAX_RADIUS } from './joystickInput';
 
 interface FirstPersonHudProps {
   flashlightOn: boolean;
@@ -42,8 +43,7 @@ interface FirstPersonHudProps {
   touchHandedness: TouchHandedness;
 }
 
-const JOYSTICK_MAX_RADIUS = 38;
-const SPRINT_THRESHOLD = 0.82;
+const JOYSTICK_COMPACT_RADIUS = 30;
 
 function useTouchHudLayout(): { isTouchHud: boolean; isCompactLandscape: boolean; isPortrait: boolean } {
   const detect = () => {
@@ -115,7 +115,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [joySprinting, setJoySprinting] = useState(false);
 
-  const maxRadius = isCompactLandscape ? 30 : JOYSTICK_MAX_RADIUS;
+  const maxRadius = isCompactLandscape ? JOYSTICK_COMPACT_RADIUS : JOYSTICK_MAX_RADIUS;
 
   const updateJoystick = (clientX: number, clientY: number) => {
     const base = joyBaseRef.current;
@@ -123,19 +123,16 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
     const rect = base.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > maxRadius) {
-      dx = (dx / dist) * maxRadius;
-      dy = (dy / dist) * maxRadius;
-    }
-    const fwd = -dy / maxRadius;
-    const right = dx / maxRadius;
-    const autoSprint = fwd > SPRINT_THRESHOLD && Math.hypot(fwd, right) > SPRINT_THRESHOLD;
-    setKnobOffset({ x: dx, y: dy });
-    setJoySprinting(autoSprint);
-    onVirtualMove(fwd, right, autoSprint);
+    const stick = computeJoystickInput({
+      centerX: cx,
+      centerY: cy,
+      clientX,
+      clientY,
+      maxRadius,
+    });
+    setKnobOffset({ x: stick.offsetX, y: stick.offsetY });
+    setJoySprinting(stick.autoSprint);
+    onVirtualMove(stick.forward, stick.right, stick.autoSprint);
   };
 
   const resetJoystick = () => {
@@ -235,6 +232,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
               type="button"
               onClick={onOpenPuzzles}
               title="解謎與線索卷宗（快捷鍵 P）"
+              aria-label="開啟解謎與線索卷宗"
               className="flex items-center gap-1.5 h-7 px-2.5 rounded text-xs text-[#e2e6ea] hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap"
             >
               <IconKey className="w-3.5 h-3.5 text-[#c8a56a] shrink-0" />
@@ -251,6 +249,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             type="button"
             onClick={onOpenSave}
             title="存檔槽與解謎進度"
+            aria-label="開啟存檔槽與解謎進度"
             className="studio-dock-surface flex items-center gap-1.5 min-h-[40px] px-3 rounded-md border border-white/[0.1] text-xs text-[#eef0f2] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
           >
             <IconDocument className="w-3.5 h-3.5 text-[#7cc4ab] shrink-0" />
@@ -263,6 +262,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
             type="button"
             onClick={onOpenPuzzles}
             title="解謎與線索卷宗"
+            aria-label="開啟解謎與線索卷宗"
             className="studio-dock-surface flex items-center gap-1.5 min-h-[40px] px-3 rounded-md border border-white/[0.1] text-xs text-[#eef0f2] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
           >
             <IconKey className="w-3.5 h-3.5 text-[#c8a56a] shrink-0" />
@@ -276,6 +276,7 @@ export const FirstPersonHud: React.FC<FirstPersonHudProps> = ({
           type="button"
           onClick={onExitPlayMode}
           title="退出第一人稱遊玩模式（返回場景檢視）"
+          aria-label="退出第一人稱遊玩模式"
           className="flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-[#6e3633]/65 bg-[#1b1112]/92 hover:bg-[#2a1719] text-xs text-[#f0cecc] transition-colors cursor-pointer whitespace-nowrap shadow-lg"
         >
           <IconExit className="w-3.5 h-3.5 shrink-0" />

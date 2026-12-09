@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MAIN_ROUTE_ORDER,
   SCALE_PRESETS,
   ZONE_MAP,
   computeScaledCameras,
@@ -13,9 +12,9 @@ import {
   type ZoneId,
 } from './data/laboratoryData';
 import { PUZZLE_ORDER, type PuzzleId } from './data/puzzleData';
-import { findMonologue, type MonologueLine, type MonologueTrigger } from './data/monologue';
+import { findMonologue, shouldPlayMonologue, type MonologueLine, type MonologueTrigger } from './data/monologue';
 import { APP_VERSION } from './data/version';
-import { loadSettings, persistSettings, type GameSettings } from './data/settings';
+import { loadSettings, normalizeSettings, persistSettings, type GameSettings } from './data/settings';
 import {
   loadSaveSlots,
   persistSaveSlot,
@@ -33,8 +32,14 @@ import {
   type GameLang,
   type LabSaveState,
 } from './data/puzzleEngine';
-import type { SceneEngine, CrosshairTargetInfo } from './three/SceneEngine';
-import type { PuzzleNode } from './three/builders/types';
+import { getPropInspection, INSPECTION_PROP_TOTAL, type PropInspectionSpec } from './data/propInspections';
+import {
+  getCreatureInspection,
+  INSPECTION_CREATURE_TOTAL,
+  type CreatureInspectionSpec,
+} from './data/creatureInspections';
+import type { SceneEngine, CrosshairTargetInfo, SceneEngineCallbacks } from './three/SceneEngine';
+import type { PuzzleNode, InspectablePropTarget } from './three/builders/types';
 import {
   setZoneBgm,
   setStateBgm,
@@ -42,7 +47,6 @@ import {
   stopAllBgm,
   preloadAllAudio,
   setBgmVolume,
-  type BgmState,
 } from './three/bgmManager';
 import {
   isTestMinimapEnabled,
@@ -55,6 +59,7 @@ import {
   playFlashlightClick,
   playPuzzleSoundCue,
 } from './three/soundEffects';
+import { deriveBgmState, isErrorOutcome } from './three/audioCueRegistry';
 import {
   detectRecommendedQuality,
   getQualityProfile,
@@ -69,12 +74,26 @@ import { PromptAuditModal } from './components/PromptAuditModal';
 import { PuzzleHudDrawer } from './components/PuzzleHudDrawer';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { SaveProgressDrawer } from './components/SaveProgressDrawer';
+import { InspectCard } from './components/InspectCard';
 import { resolveSavedZoneId } from './components/saveZone';
+import { resolveRouteNeighbors } from './components/dockNavigation';
+import { openPanelState, type PanelOpenStates } from './components/menuPanels';
+import { canTransition, INITIAL_PHASE, type BootPhase } from './components/phaseFlow';
 
 interface PuzzleToast {
   message: string;
   tone: 'info' | 'success' | 'error';
 }
+
+/**
+ * Menu backdrop lifecycle hooks exposed by the 3D engine. The methods are
+ * declared optional so this UI slice compiles independently of the engine
+ * implementation; calls are gated with optional chaining.
+ */
+type MenuBackdropEngine = SceneEngine & {
+  enterMenuBackdrop?: () => void;
+  exitMenuBackdrop?: () => void;
+};
 
 /** Save-state shape widened with the optional persisted zone id (data layer validates it). */
 type SaveStateWithZone = LabSaveState & { zoneId?: string };
@@ -129,11 +148,16 @@ export default function App() {
   const [playMode, setPlayMode] = useState<boolean>(false);
 
   // Opening flow: title menu → preload gate → wake cutscene → first-person play
-  type BootScreen = 'menu' | 'loading' | 'wake' | 'play' | 'studio';
-  const [screen, setScreen] = useState<BootScreen>('menu');
+  type BootScreen = BootPhase;
+  const [screen, setScreen] = useState<BootScreen>(INITIAL_PHASE);
   const screenRef = useRef(screen);
   screenRef.current = screen;
+  // Guarded transition: illegal jumps are ignored and the current phase is kept.
+  const transitionScreen = useCallback((next: BootScreen) => {
+    setScreen((prev) => (canTransition(prev, next) ? next : prev));
+  }, []);
   const [preloadProgress, setPreloadProgress] = useState<{ loaded: number; total: number }>({ loaded: 0, total: 0 });
+  const [preloadFailed, setPreloadFailed] = useState<boolean>(false);
   const preloadPromiseRef = useRef<Promise<void> | null>(null);
   const [flashlightOn, setFlashlightOn] = useState<boolean>(true);
   const [crouching, setCrouching] = useState<boolean>(false);
@@ -144,6 +168,10 @@ export default function App() {
   const [minimapSnapshot, setMinimapSnapshot] = useState<ZoneMinimapSnapshot | null>(null);
   const [doorTransitionFade, setDoorTransitionFade] = useState<boolean>(false);
   const [monoCaption, setMonoCaption] = useState<MonologueLine | null>(null);
+  const [inspectSpec, setInspectSpec] = useState<PropInspectionSpec | null>(null);
+  const [creatureSpec, setCreatureSpec] = useState<CreatureInspectionSpec | null>(null);
+  /** Inspected creature (aberration) ids, mirrored in memory and persisted to the save state. */
+  const inspectedCreatureIdsRef = useRef<Set<string>>(new Set(saveState.inspectedCreatureIds ?? []));
   const monoTimerRef = useRef<number | null>(null);
   const prevCrouchRef = useRef<boolean>(false);
   const prevChaseRef = useRef<boolean>(false);
@@ -163,6 +191,10 @@ export default function App() {
   playModeRef.current = playMode;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const inspectSpecRef = useRef(inspectSpec);
+  inspectSpecRef.current = inspectSpec;
+  const creatureSpecRef = useRef(creatureSpec);
+  creatureSpecRef.current = creatureSpec;
 
   const zone = ZONE_MAP[zoneId];
   const metrics = useMemo(() => getZoneScaledMetrics(zone, scalePreset), [zone, scalePreset]);
@@ -198,17 +230,16 @@ export default function App() {
 
   const updateSettings = useCallback(
     (patch: Partial<GameSettings>) => {
-      setSettings((prev) => {
-        const next = { ...prev, ...patch };
-        persistSettings(next);
-        applySettingsToEngine(next);
-        return next;
-      });
-      if (patch.quality !== undefined) {
-        setQualityPreset(patch.quality);
-        engineRef.current?.setQualityPreset(patch.quality);
-      }
-      if (patch.filmFilter !== undefined) setFilmFilter(patch.filmFilter);
+      // Normalize the merged result before persisting or pushing to the engine,
+      // so the stored value, the applied value and the UI state stay aligned
+      // even when a patch carries an out-of-range / coerced field.
+      const next = normalizeSettings({ ...settingsRef.current, ...patch });
+      setSettings(next);
+      persistSettings(next);
+      applySettingsToEngine(next);
+      setQualityPreset(next.quality);
+      engineRef.current?.setQualityPreset(next.quality);
+      setFilmFilter(next.filmFilter);
     },
     [applySettingsToEngine],
   );
@@ -229,6 +260,9 @@ export default function App() {
       if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
       monoTimerRef.current = null;
       setMonoCaption(null);
+      setInspectSpec(null);
+      setCreatureSpec(null);
+      inspectedCreatureIdsRef.current = new Set(entry.state.inspectedCreatureIds ?? []);
       // Restore the saved loop level (週目) when present; otherwise keep the current one.
       const savedLoop = entry.state.loopLevel;
       if (typeof savedLoop === 'number' && savedLoop >= 1 && savedLoop <= 5) {
@@ -286,7 +320,7 @@ export default function App() {
       const line = findMonologue(trigger, zone);
       if (!line) return;
       const heard = saveStateRef.current.heardMonologues;
-      if (line.once && heard.includes(line.id)) return;
+      if (!shouldPlayMonologue(line, heard)) return;
 
       if (line.once) {
         commitSaveState({ ...saveStateRef.current, heardMonologues: [...heard, line.id] });
@@ -294,7 +328,8 @@ export default function App() {
 
       if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
       setMonoCaption(line);
-      monoTimerRef.current = window.setTimeout(() => setMonoCaption(null), line.durationSec * 1000);
+      const safeDuration = Number.isFinite(line.durationSec) && line.durationSec > 0 ? line.durationSec : 4;
+      monoTimerRef.current = window.setTimeout(() => setMonoCaption(null), safeDuration * 1000);
     },
     [commitSaveState],
   );
@@ -316,7 +351,7 @@ export default function App() {
       const res = interactWithPuzzleNode(saveStateRef.current, puzzleId, nodeId, currentLoop);
       commitSaveState(res.nextState);
       engineRef.current?.triggerPuzzleNodeFeedback(nodeId, res.outcome);
-      playPuzzleSoundCue(res.soundCue);
+      playPuzzleSoundCue(res.soundCue, isErrorOutcome(res.outcome));
 
       if (puzzleId === 'Z07_E1') {
         if (res.outcome === 'solved' || res.outcome === 'error') {
@@ -382,7 +417,7 @@ export default function App() {
       return;
     }
     const tid = window.setTimeout(() => {
-      setE1CountdownSec((v) => (v !== null ? v - 1 : null));
+      setE1CountdownSec((v) => (v === null ? null : Number.isFinite(v) ? v - 1 : null));
     }, 1000);
     return () => window.clearTimeout(tid);
   }, [e1CountdownSec, commitSaveState, showToast]);
@@ -420,10 +455,12 @@ export default function App() {
 
   // BGM: state override (chase > stealth > suspicion) over the zone bed.
   useEffect(() => {
-    let state: BgmState = 'exploration';
-    if (sprintLocked || zoneId === 'Z19') state = 'chase';
-    else if (crouching) state = 'stealth';
-    else if (e1CountdownSec !== null) state = 'suspicion';
+    const state = deriveBgmState({
+      sprintLocked,
+      zoneIsChase: zoneId === 'Z19',
+      crouching,
+      countdownActive: e1CountdownSec !== null,
+    });
     setStateBgm(state);
 
     const chaseActive = state === 'chase';
@@ -443,6 +480,9 @@ export default function App() {
     setE1CountdownSec(null);
     if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
     setMonoCaption(null);
+    setInspectSpec(null);
+    setCreatureSpec(null);
+    inspectedCreatureIdsRef.current.clear();
     commitSaveState(fresh);
     showToast('已重置所有解謎進度與線索卷宗存檔。', 'info');
   }, [commitSaveState, showToast]);
@@ -538,6 +578,8 @@ export default function App() {
     setPuzzlesOpen(false);
     setSettingsOpen(false);
     setSaveOpen(false);
+    setInspectSpec(null);
+    setCreatureSpec(null);
     setActiveSubArea(null);
     setCrouching(false);
     setSprintLocked(false);
@@ -548,10 +590,11 @@ export default function App() {
     }
 
     setPlayMode(true);
-    setScreen('play');
+    transitionScreen('play');
     setCameraMode('walk');
     engineRef.current?.setCrouching(false);
     engineRef.current?.setVirtualSprint(false);
+    engineRef.current?.setVirtualMove(0, 0);
     engineRef.current?.setFlashlight(flashlightOn);
     engineRef.current?.setPlayMode(true);
 
@@ -567,14 +610,17 @@ export default function App() {
 
   const handleExitPlayMode = useCallback(() => {
     setPlayMode(false);
-    setScreen('studio');
+    transitionScreen('studio');
     setCrouching(false);
     setSprintLocked(false);
     setMinimapOpen(false);
     setCrosshairTarget(null);
+    setInspectSpec(null);
+    setCreatureSpec(null);
     setCameraMode('main');
     engineRef.current?.setCrouching(false);
     engineRef.current?.setVirtualSprint(false);
+    engineRef.current?.setVirtualMove(0, 0);
     engineRef.current?.setPlayMode(false);
     stopAllBgm();
     if (monoTimerRef.current) window.clearTimeout(monoTimerRef.current);
@@ -589,13 +635,33 @@ export default function App() {
 
   const enterWakeSequence = useCallback(() => {
     if (zoneId === 'Z00') setZoneId('Z01');
-    setScreen('wake');
+    transitionScreen('wake');
     engineRef.current?.beginWakeCutscene();
   }, [zoneId]);
 
+  // Apply a drawer/modal mutex state computed by the pure panel helper.
+  const applyPanelMutex = useCallback((state: PanelOpenStates) => {
+    setMaterialsOpen(state.materialsOpen);
+    setAuditOpen(state.auditOpen);
+    setPuzzlesOpen(state.puzzlesOpen);
+    setSettingsOpen(state.settingsOpen);
+    setSaveOpen(state.saveOpen);
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    applyPanelMutex(openPanelState('settings'));
+  }, [applyPanelMutex]);
+
+  const handleOpenSave = useCallback(() => {
+    applyPanelMutex(openPanelState('save'));
+  }, [applyPanelMutex]);
+
   const beginLoading = useCallback(() => {
-    setScreen('loading');
+    // Drop the fixed menu backdrop before the preload / wake flow takes over.
+    (engineRef.current as MenuBackdropEngine | null)?.exitMenuBackdrop?.();
+    transitionScreen('loading');
     setPreloadProgress({ loaded: 0, total: 0 });
+    setPreloadFailed(false);
     preloadPromiseRef.current = preloadAllAudio((progress) => setPreloadProgress(progress));
     void preloadPromiseRef.current
       .then(() => {
@@ -604,6 +670,7 @@ export default function App() {
       })
       .catch(() => {
         // Audio preload failure is non-fatal; proceed if still on the gate.
+        setPreloadFailed(true);
         if (screenRef.current === 'loading') enterWakeSequence();
       })
       .finally(() => {
@@ -628,6 +695,8 @@ export default function App() {
     setPuzzlesOpen(false);
     setSettingsOpen(false);
     setSaveOpen(false);
+    setInspectSpec(null);
+    setCreatureSpec(null);
     setActiveSubArea(null);
     setCrouching(false);
     setSprintLocked(false);
@@ -636,9 +705,10 @@ export default function App() {
     const engine = engineRef.current;
     engine?.setCrouching(false);
     engine?.setVirtualSprint(false);
+    engine?.setVirtualMove(0, 0);
     engine?.setFlashlight(flashlightOn);
     engine?.setPlayMode(true);
-    setScreen('play');
+    transitionScreen('play');
   }, [flashlightOn]);
   const handleWakeCompleteRef = useRef(handleWakeComplete);
   handleWakeCompleteRef.current = handleWakeComplete;
@@ -805,12 +875,55 @@ export default function App() {
     [commitSaveState],
   );
 
+  // Inspectable prop: resolve copy from the data layer; unknown ids simply do
+  // not open a card. The first examination records the id (deduplicated) —
+  // count only, no puzzle / clue / achievement linkage.
+  const handleInspectProp = useCallback(
+    (target: InspectablePropTarget) => {
+      const spec = getPropInspection(target.id);
+      if (!spec) return;
+      setInspectSpec(spec);
+      const current = saveStateRef.current.inspectedPropIds ?? [];
+      if (!current.includes(target.id)) {
+        commitSaveState({
+          ...saveStateRef.current,
+          inspectedPropIds: [...current, target.id],
+        });
+      }
+    },
+    [commitSaveState],
+  );
+  const handleInspectPropRef = useRef(handleInspectProp);
+  handleInspectPropRef.current = handleInspectProp;
+
+  // Inspectable creature: resolve copy from the creature data layer; unknown ids
+  // simply do not open a card. The first examination records the id (deduplicated)
+  // and persists to the save state — count only, no puzzle / clue / achievement
+  // linkage. Kept separate from inspectedPropIds, never mixed into one set.
+  const handleInspectCreature = useCallback((target: InspectablePropTarget) => {
+    const spec = getCreatureInspection(target.id);
+    if (!spec) return;
+    setCreatureSpec(spec);
+    const current = saveStateRef.current.inspectedCreatureIds ?? [];
+    if (!current.includes(target.id)) {
+      inspectedCreatureIdsRef.current.add(target.id);
+      commitSaveState({
+        ...saveStateRef.current,
+        inspectedCreatureIds: [...current, target.id],
+      });
+    }
+  }, [commitSaveState]);
+  const handleInspectCreatureRef = useRef(handleInspectCreature);
+  handleInspectCreatureRef.current = handleInspectCreature;
+
   // Fires right before the old zone is swapped out: raise the black curtain.
   const handleZonePromoting = useCallback((_targetZone: ZoneId, _label: string) => {
     if (doorLoadTimerRef.current) window.clearTimeout(doorLoadTimerRef.current);
     if (doorFadeTimerRef.current) window.clearTimeout(doorFadeTimerRef.current);
     setDoorTransitionFade(true);
     setCrosshairTarget(null);
+    setInspectSpec(null);
+    setCreatureSpec(null);
   }, []);
   const handleZonePromotingRef = useRef(handleZonePromoting);
   handleZonePromotingRef.current = handleZonePromoting;
@@ -847,72 +960,78 @@ export default function App() {
         if (disposed) return;
         try {
           setWebglError(null);
-          engine = new Engine(
-            el,
-            {
-              onSelectZoneFromCanvas: (pickedId) => {
-                setZoneId(pickedId);
-                setActiveSubArea(null);
-                setCameraMode('main');
-                engine?.loadZone(pickedId, 'main', false);
-              },
-              onHoverBlueprintLabel: (label) => {
-                setBlueprintHoverLabel(label);
-              },
-              onInteractPuzzleNode: (node) => {
-                handleInteractCanvasNodeRef.current(node);
-              },
-              onCrosshairTargetChange: (target) => {
-                setCrosshairTarget(target);
-              },
-              onPointerLockChange: (locked) => {
-                setPointerLocked(locked);
-              },
-              onEnterDoorPortal: (targetZone, label) => {
-                handleEnterDoorPortalRef.current(targetZone, label);
-              },
-              onDoorToggled: (targetZone, label, isOpen) => {
-                handleDoorToggledRef.current(targetZone, label, isOpen);
-              },
-              onCabinetToggled: (label, isOpen) => {
-                handleCabinetToggledRef.current(label, isOpen);
-              },
-              onCassetteToggled: (label, isPlaying) => {
-                handleCassetteToggledRef.current(label, isPlaying);
-              },
-              onCassetteEnded: () => {
-                handleCassetteEndedRef.current();
-              },
-              onZonePromoting: (targetZone, label) => {
-                handleZonePromotingRef.current(targetZone, label);
-              },
-              onZonePromoted: (newZoneId, zoneName) => {
-                handleZonePromotedRef.current(newZoneId, zoneName);
-              },
-              onMinimapDataChange: (snapshot) => {
-                setMinimapSnapshot(snapshot);
-              },
-              onFootstep: (params) => {
-                footstepCountRef.current += 1;
-                const rootEl = viewportRootRef.current;
-                if (rootEl) {
-                  rootEl.dataset.footstepCount = String(footstepCountRef.current);
-                  rootEl.dataset.footstepSurface = params.surface;
-                }
-              },
-              onWakeCutsceneComplete: () => {
-                handleWakeCompleteRef.current();
-              },
-              onWakeSeenWall: () => {
-                handleWakeSeenWallRef.current();
-              },
+          const callbacks: SceneEngineCallbacks = {
+            onSelectZoneFromCanvas: (pickedId) => {
+              setZoneId(pickedId);
+              setActiveSubArea(null);
+              setCameraMode('main');
+              engine?.loadZone(pickedId, 'main', false);
             },
-            initialQuality,
-          );
+            onHoverBlueprintLabel: (label) => {
+              setBlueprintHoverLabel(label);
+            },
+            onInteractPuzzleNode: (node) => {
+              handleInteractCanvasNodeRef.current(node);
+            },
+            onCrosshairTargetChange: (target) => {
+              setCrosshairTarget(target);
+            },
+            onPointerLockChange: (locked) => {
+              setPointerLocked(locked);
+            },
+            onEnterDoorPortal: (targetZone, label) => {
+              handleEnterDoorPortalRef.current(targetZone, label);
+            },
+            onDoorToggled: (targetZone, label, isOpen) => {
+              handleDoorToggledRef.current(targetZone, label, isOpen);
+            },
+            onCabinetToggled: (label, isOpen) => {
+              handleCabinetToggledRef.current(label, isOpen);
+            },
+            onCassetteToggled: (label, isPlaying) => {
+              handleCassetteToggledRef.current(label, isPlaying);
+            },
+            onCassetteEnded: () => {
+              handleCassetteEndedRef.current();
+            },
+            onZonePromoting: (targetZone, label) => {
+              handleZonePromotingRef.current(targetZone, label);
+            },
+            onZonePromoted: (newZoneId, zoneName) => {
+              handleZonePromotedRef.current(newZoneId, zoneName);
+            },
+            onMinimapDataChange: (snapshot) => {
+              setMinimapSnapshot(snapshot);
+            },
+            onFootstep: (params) => {
+              footstepCountRef.current += 1;
+              const rootEl = viewportRootRef.current;
+              if (rootEl) {
+                rootEl.dataset.footstepCount = String(footstepCountRef.current);
+                rootEl.dataset.footstepSurface = params.surface;
+              }
+            },
+            onWakeCutsceneComplete: () => {
+              handleWakeCompleteRef.current();
+            },
+            onWakeSeenWall: () => {
+              handleWakeSeenWallRef.current();
+            },
+            onInspectProp: (target) => {
+              handleInspectPropRef.current(target);
+            },
+            onInspectCreature: (target) => {
+              handleInspectCreatureRef.current(target);
+            },
+          };
+
+          engine = new Engine(el, callbacks, initialQuality);
           engine.syncSaveState(saveStateRef.current);
           engineRef.current = engine;
           applySettingsToEngine(settingsRef.current);
           engine.setQualityPreset(settingsRef.current.quality);
+          // Raise the fixed, non-interactive menu backdrop once the engine is up.
+          (engineRef.current as MenuBackdropEngine | null)?.enterMenuBackdrop?.();
         } catch (err) {
           const detail = err instanceof Error ? err.message : '無法建立 WebGL2 繪圖環境';
           setWebglError(detail);
@@ -939,6 +1058,16 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+
+      // Inspection card owns Esc first; it does not trigger the drawer mutex.
+      if (inspectSpecRef.current || creatureSpecRef.current) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setInspectSpec(null);
+          setCreatureSpec(null);
+        }
+        return;
+      }
 
       if (!playModeRef.current && screenRef.current !== 'studio') return;
 
@@ -990,11 +1119,11 @@ export default function App() {
       } else if (e.key === '0') {
         handleSelectZone('Z00');
       } else if (e.key === '[') {
-        const idx = MAIN_ROUTE_ORDER.indexOf(zoneId);
-        handleSelectZone(MAIN_ROUTE_ORDER[(idx - 1 + MAIN_ROUTE_ORDER.length) % MAIN_ROUTE_ORDER.length]);
+        const { prevId } = resolveRouteNeighbors(zoneId);
+        handleSelectZone(prevId);
       } else if (e.key === ']') {
-        const idx = MAIN_ROUTE_ORDER.indexOf(zoneId);
-        handleSelectZone(MAIN_ROUTE_ORDER[(idx + 1) % MAIN_ROUTE_ORDER.length]);
+        const { nextId } = resolveRouteNeighbors(zoneId);
+        handleSelectZone(nextId);
       } else if (e.key === 'Escape') {
         setMaterialsOpen(false);
         setAuditOpen(false);
@@ -1086,7 +1215,7 @@ export default function App() {
 
       {/* Smooth Doorway Transition Fade Curtain */}
       <div
-        className={`pointer-events-none fixed inset-0 z-30 bg-[#050607] transition-opacity duration-200 ${
+        className={`pointer-events-none fixed inset-0 z-30 bg-[#050607] door-fade-curtain ${
           doorTransitionFade ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -1208,11 +1337,18 @@ export default function App() {
       )}
 
       {/* Opening flow: title menu → skip-able preload gate */}
-      {screen === 'menu' && <MainMenu onStart={beginLoading} />}
+      {screen === 'menu' && (
+        <MainMenu
+          onStart={beginLoading}
+          onOpenSettings={handleOpenSettings}
+          onOpenSave={handleOpenSave}
+        />
+      )}
       {screen === 'loading' && (
         <LoadingScreen
           loaded={preloadProgress.loaded}
           total={preloadProgress.total}
+          failed={preloadFailed}
           onSkip={skipLoading}
         />
       )}
@@ -1375,6 +1511,30 @@ export default function App() {
         onOverwriteSlot={handleOverwriteSlot}
         onSaveNewSlot={handleSaveNewSlot}
         onDeleteSlot={handleDeleteSlot}
+      />
+
+      {/* Inspection card shared by pocket props (n/6) and zone aberrations (n/4) */}
+      <InspectCard
+        open={inspectSpec !== null || creatureSpec !== null}
+        spec={inspectSpec ?? creatureSpec}
+        inspectedCount={
+          creatureSpec
+            ? inspectedCreatureIdsRef.current.size
+            : (saveState.inspectedPropIds ?? []).length
+        }
+        total={creatureSpec ? INSPECTION_CREATURE_TOTAL : INSPECTION_PROP_TOTAL}
+        subtitle={
+          creatureSpec
+            ? saveState.gameLang === 'en'
+              ? 'A zone aberration observed up close.'
+              : '畸變體現場觀察。'
+            : undefined
+        }
+        lang={saveState.gameLang}
+        onClose={() => {
+          setInspectSpec(null);
+          setCreatureSpec(null);
+        }}
       />
     </div>
   );

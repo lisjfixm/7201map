@@ -39,7 +39,8 @@ function normalizeEntry(entry: unknown): SaveSlotEntry | null {
     e.slotId < 0
   )
     return null;
-  const label = typeof e.label === 'string' && e.label.trim() ? e.label : `存檔 ${e.slotId + 1}`;
+  const rawLabel = typeof e.label === 'string' ? e.label.trim() : '';
+  const label = rawLabel || `存檔 ${e.slotId + 1}`;
   const updatedAt =
     typeof e.updatedAt === 'number' && Number.isFinite(e.updatedAt) ? e.updatedAt : Date.now();
   const state = normalizeSaveState(e.state);
@@ -54,11 +55,20 @@ function readStore(): SlotStore {
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<SlotStore>;
     if (!parsed || !Array.isArray(parsed.slots)) return empty;
-    const slots: SaveSlotEntry[] = [];
+    // A store from a newer / unknown schema version is rejected rather than
+    // half-parsed: its entries may use a shape this build cannot validate.
+    if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== SLOT_SCHEMA_VERSION) {
+      return empty;
+    }
+    // Deduplicate by slotId (last occurrence wins), then order the entries by
+    // ascending id so the UI list is deterministic even when a hand-written or
+    // legacy store repeats an id or stores them out of order.
+    const byId = new Map<number, SaveSlotEntry>();
     for (const entry of parsed.slots) {
       const normalized = normalizeEntry(entry);
-      if (normalized) slots.push(normalized);
+      if (normalized) byId.set(normalized.slotId, normalized);
     }
+    const slots = [...byId.values()].sort((a, b) => a.slotId - b.slotId);
     return { schemaVersion: SLOT_SCHEMA_VERSION, slots };
   } catch {
     return empty;
@@ -101,7 +111,7 @@ export function createSaveSlot(state: LabSaveState, label?: string): SaveSlotEnt
   const slotId = slots.reduce((max, s) => Math.max(max, s.slotId), -1) + 1;
   const entry: SaveSlotEntry = {
     slotId,
-    label: label?.trim() || `存檔 ${slotId + 1}`,
+    label: typeof label === 'string' && label.trim() ? label.trim() : `存檔 ${slotId + 1}`,
     updatedAt: Date.now(),
     state: normalizeSaveState(state),
   };

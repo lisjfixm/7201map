@@ -77,6 +77,13 @@ export interface FirstPersonInput {
   crouch: boolean;
   /** When false, head-bob offsets are held at zero (head-bob disabled). Defaults to true. */
   headBob?: boolean;
+  /**
+   * OS-level `prefers-reduced-motion: reduce`. When true head-bob / sway is
+   * forced to zero regardless of the player's own head-bob switch. The player
+   * setting is preserved; this flag only gates the per-frame motion branch.
+   * Anything other than the literal `true` degrades to false.
+   */
+  reducedMotion?: boolean;
 }
 
 export interface FirstPersonStepResult {
@@ -98,6 +105,32 @@ export const DOOR_WALL_THICKNESS = 0.24;
 export const BASE_LOOK_SENSITIVITY = 0.0024;
 
 /**
+ * Resolve the planar speed limit (m/s) for the current input state. Pure:
+ * crouch takes priority over sprint, so a crouched player cannot outrun the
+ * crouch speed even while the sprint modifier is held.
+ */
+export function resolveMoveSpeed(input: FirstPersonInput): number {
+  if (input.crouch) return CROUCH_SPEED;
+  if (input.sprint) return SPRINT_SPEED;
+  return WALK_SPEED;
+}
+
+/**
+ * Pure gate deciding whether head-bob motion may run this frame. The OS
+ * reduced-motion flag takes priority and forces bob to zero; it does not
+ * overwrite the player's stored head-bob switch, only the per-frame branch.
+ * A non-boolean / missing reduced-motion value degrades to false (motion keeps
+ * the player's own switch).
+ */
+export function resolveHeadBobEnabled(
+  headBob: boolean | undefined,
+  reducedMotion: boolean | undefined,
+): boolean {
+  if (reducedMotion === true) return false;
+  return headBob !== false;
+}
+
+/**
  * Pure yaw/pitch look-delta application. Negative dx turns left (+yaw convention matches the
  * controller's forward vector); pitch is clamped to MAX_PITCH.
  */
@@ -109,9 +142,14 @@ export function applyLookDelta(
   sensitivity: number,
 ): { yaw: number; pitch: number } {
   const s = Number.isFinite(sensitivity) ? Math.max(0, sensitivity) : 0;
+  // Non-finite look deltas must not poison the heading; treat them as zero.
+  const safeDx = Number.isFinite(dx) ? dx : 0;
+  const safeDy = Number.isFinite(dy) ? dy : 0;
+  const safeYaw = Number.isFinite(yaw) ? yaw : 0;
+  const safePitch = Number.isFinite(pitch) ? pitch : 0;
   return {
-    yaw: yaw - dx * s,
-    pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch - dy * s)),
+    yaw: safeYaw - safeDx * s,
+    pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, safePitch - safeDy * s)),
   };
 }
 
@@ -124,8 +162,11 @@ export function computeRoomWalkBounds(
   scalePreset: ScalePreset,
 ): RoomWalkBounds {
   const m = getZoneScaledMetrics(zone, scalePreset);
-  const halfW = Math.max(0.55, m.width * 0.5 - PLAYER_RADIUS);
-  const halfD = Math.max(0.55, m.depth * 0.5 - PLAYER_RADIUS);
+  const safeW = Number.isFinite(m.width) && m.width > 0 ? m.width : 4;
+  const safeD = Number.isFinite(m.depth) && m.depth > 0 ? m.depth : 4;
+  const safeH = Number.isFinite(m.height) && m.height > 0 ? m.height : 2.6;
+  const halfW = Math.max(0.55, safeW * 0.5 - PLAYER_RADIUS);
+  const halfD = Math.max(0.55, safeD * 0.5 - PLAYER_RADIUS);
 
   const isStairwell = zone.id === 'Z03';
   const stairTotalRise = isStairwell
@@ -144,7 +185,7 @@ export function computeRoomWalkBounds(
     minZ: -halfD,
     maxZ: halfD,
     floorY: 0,
-    ceilingY: Math.max(2.2, m.height),
+    ceilingY: Math.max(2.2, safeH),
     isStairwell,
     stairTotalRise,
   };
@@ -159,13 +200,60 @@ export function sampleFloorElevation(
   z: number,
   bounds: RoomWalkBounds,
 ): number {
-  void x;
-  if (!bounds.isStairwell || bounds.stairTotalRise <= 0) {
-    return bounds.floorY;
+  const b = normalizeRoomBounds(bounds);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return b.floorY;
+  if (!b.isStairwell || b.stairTotalRise <= 0) {
+    return b.floorY;
   }
-  const span = Math.max(0.5, bounds.maxZ - bounds.minZ);
-  const progress = Math.max(0, Math.min(1, (bounds.maxZ - z) / span));
-  return bounds.floorY + progress * bounds.stairTotalRise;
+  const span = Math.max(0.5, b.maxZ - b.minZ);
+  const progress = Math.max(0, Math.min(1, (b.maxZ - z) / span));
+  return b.floorY + progress * b.stairTotalRise;
+}
+
+/** True only when the obstacle box carries finite, non-degenerate planar coordinates. */
+function isFiniteObstacle(box: ObstacleBox2D): boolean {
+  return (
+    Number.isFinite(box.minX) &&
+    Number.isFinite(box.maxX) &&
+    Number.isFinite(box.minZ) &&
+    Number.isFinite(box.maxZ) &&
+    box.minX <= box.maxX &&
+    box.minZ <= box.maxZ
+  );
+}
+
+interface NormalizedBounds extends RoomWalkBounds {}
+
+/**
+ * Defensively normalize walk bounds: replace non-finite fields with safe fallbacks and swap
+ * inverted min/max pairs so a degenerate shell can never feed NaN through the clamps.
+ */
+function normalizeRoomBounds(bounds: RoomWalkBounds): NormalizedBounds {
+  const num = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+  let minX = num(bounds.minX, 0);
+  let maxX = num(bounds.maxX, 0);
+  let minZ = num(bounds.minZ, 0);
+  let maxZ = num(bounds.maxZ, 0);
+  if (minX > maxX) {
+    const t = minX;
+    minX = maxX;
+    maxX = t;
+  }
+  if (minZ > maxZ) {
+    const t = minZ;
+    minZ = maxZ;
+    maxZ = t;
+  }
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    floorY: num(bounds.floorY, 0),
+    ceilingY: num(bounds.ceilingY, 2.2),
+    isStairwell: Boolean(bounds.isStairwell),
+    stairTotalRise: num(bounds.stairTotalRise, 0),
+  };
 }
 
 /**
@@ -178,14 +266,15 @@ export function resolveObstacleCollisions(
   obstacles: readonly ObstacleBox2D[],
   radius = OBSTACLE_PLAYER_RADIUS,
 ): { x: number; z: number } {
-  if (obstacles.length === 0) return { x, z };
-  let rx = x;
-  let rz = z;
-  const rSq = radius * radius;
+  let rx = Number.isFinite(x) ? x : 0;
+  let rz = Number.isFinite(z) ? z : 0;
+  const r = Number.isFinite(radius) && radius > 0 ? radius : OBSTACLE_PLAYER_RADIUS;
+  const rSq = r * r;
 
   for (let pass = 0; pass < 3; pass++) {
     let adjusted = false;
     for (const box of obstacles) {
+      if (!isFiniteObstacle(box)) continue;
       const cx = Math.max(box.minX, Math.min(box.maxX, rx));
       const cz = Math.max(box.minZ, Math.min(box.maxZ, rz));
       const dx = rx - cx;
@@ -194,7 +283,7 @@ export function resolveObstacleCollisions(
 
       if (distSq > 1e-8 && distSq < rSq) {
         const dist = Math.sqrt(distSq);
-        const push = radius - dist;
+        const push = r - dist;
         rx += (dx / dist) * push;
         rz += (dz / dist) * push;
         adjusted = true;
@@ -206,13 +295,13 @@ export function resolveObstacleCollisions(
         const dSouth = box.maxZ - rz;
         const minPen = Math.min(dLeft, dRight, dNorth, dSouth);
         if (minPen === dLeft) {
-          rx = box.minX - radius;
+          rx = box.minX - r;
         } else if (minPen === dRight) {
-          rx = box.maxX + radius;
+          rx = box.maxX + r;
         } else if (minPen === dNorth) {
-          rz = box.minZ - radius;
+          rz = box.minZ - r;
         } else {
-          rz = box.maxZ + radius;
+          rz = box.maxZ + r;
         }
         adjusted = true;
       }
@@ -226,12 +315,14 @@ export function resolveObstacleCollisions(
 function clampToRoomShellOnly(
   x: number,
   z: number,
-  bounds: RoomWalkBounds,
+  bounds: NormalizedBounds,
   openApertures: readonly OpenDoorAperture[],
 ): { x: number; z: number } {
   const maxThroughDepth = DOOR_WALL_THICKNESS + 0.55;
 
   for (const ap of openApertures) {
+    const [awx, , awz] = ap.wallPosition;
+    if (!Number.isFinite(awx) || !Number.isFinite(awz) || !Number.isFinite(ap.width)) continue;
     const passHalfW = Math.max(0.3, ap.width * 0.5 - 0.12);
     const funnelHalfW = ap.width * 0.5 + 0.3;
     if (ap.side === 'north') {
@@ -294,11 +385,23 @@ export function clampToWalkBounds(
   openApertures: readonly OpenDoorAperture[] = [],
   obstacles: readonly ObstacleBox2D[] = [],
 ): { x: number; z: number } {
-  let pos = resolveObstacleCollisions(x, z, obstacles);
-  pos = clampToRoomShellOnly(pos.x, pos.z, bounds, openApertures);
-  if (obstacles.length > 0) {
+  const b = normalizeRoomBounds(bounds);
+  const cx = (b.minX + b.maxX) / 2;
+  const cz = (b.minZ + b.maxZ) / 2;
+  const px = Number.isFinite(x) ? x : cx;
+  const pz = Number.isFinite(z) ? z : cz;
+  let hasFiniteObstacle = false;
+  for (const box of obstacles) {
+    if (isFiniteObstacle(box)) {
+      hasFiniteObstacle = true;
+      break;
+    }
+  }
+  let pos = resolveObstacleCollisions(px, pz, obstacles);
+  pos = clampToRoomShellOnly(pos.x, pos.z, b, openApertures);
+  if (hasFiniteObstacle) {
     pos = resolveObstacleCollisions(pos.x, pos.z, obstacles);
-    pos = clampToRoomShellOnly(pos.x, pos.z, bounds, openApertures);
+    pos = clampToRoomShellOnly(pos.x, pos.z, b, openApertures);
   }
   return pos;
 }
@@ -723,12 +826,31 @@ export function stepFirstPersonMotion(
   openApertures: readonly OpenDoorAperture[] = [],
   obstacles: readonly ObstacleBox2D[] = [],
 ): FirstPersonStepResult {
-  const safeDt = Math.max(0.001, Math.min(0.1, dt));
-  const clampedPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, state.pitch));
+  const b = normalizeRoomBounds(bounds);
+  const cx = (b.minX + b.maxX) / 2;
+  const cz = (b.minZ + b.maxZ) / 2;
+  const safeDt = Number.isFinite(dt) ? Math.max(0.001, Math.min(0.1, dt)) : 0.05;
 
-  // Normalize planar move input
-  let fwd = input.forward;
-  let right = input.right;
+  // Defensive state normalization: non-finite position / velocity / look fall back to the
+  // bounds center (or a safe zero baseline) so a corrupted frame cannot poison the sim.
+  const x0 = Number.isFinite(state.x) ? state.x : cx;
+  const z0 = Number.isFinite(state.z) ? state.z : cz;
+  const y0 = Number.isFinite(state.y) ? state.y : b.floorY + STANDING_EYE_HEIGHT;
+  const yaw0 = Number.isFinite(state.yaw) ? state.yaw : 0;
+  const pitch0 = Number.isFinite(state.pitch) ? state.pitch : 0;
+  const prevVelX = Number.isFinite(state.velX ?? 0) ? (state.velX ?? 0) : 0;
+  const prevVelZ = Number.isFinite(state.velZ ?? 0) ? (state.velZ ?? 0) : 0;
+  const bobPhase0 = Number.isFinite(state.bobPhase) ? state.bobPhase : 0;
+  const bobOffsetY0 = Number.isFinite(state.bobOffsetY) ? state.bobOffsetY : 0;
+  const bobOffsetX0 = Number.isFinite(state.bobOffsetX) ? state.bobOffsetX : 0;
+  const stepAccum0 = Number.isFinite(state.stepAccumulator) ? state.stepAccumulator : 0;
+  const clampedPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch0));
+
+  // Normalize planar move input; non-finite input components are treated as zero.
+  const fwdRaw = Number.isFinite(input.forward) ? input.forward : 0;
+  const rightRaw = Number.isFinite(input.right) ? input.right : 0;
+  let fwd = fwdRaw;
+  let right = rightRaw;
   const mag = Math.hypot(fwd, right);
   if (mag > 1) {
     fwd /= mag;
@@ -736,15 +858,11 @@ export function stepFirstPersonMotion(
   }
   const inputScale = Math.min(1, mag);
 
-  const speedLimit = input.crouch
-    ? CROUCH_SPEED
-    : input.sprint
-      ? SPRINT_SPEED
-      : WALK_SPEED;
+  const speedLimit = resolveMoveSpeed(input);
 
   // Forward unit vector in Three.js Y-up right-handed coords (yaw=0 looks along -Z)
-  const sinY = Math.sin(state.yaw);
-  const cosY = Math.cos(state.yaw);
+  const sinY = Math.sin(yaw0);
+  const cosY = Math.cos(yaw0);
   const dirX = -sinY * fwd + cosY * right;
   const dirZ = -cosY * fwd - sinY * right;
 
@@ -753,8 +871,6 @@ export function stepFirstPersonMotion(
   const hasInput = mag > 0.01;
   const targetVelX = dirX * speedLimit * inputScale;
   const targetVelZ = dirZ * speedLimit * inputScale;
-  const prevVelX = state.velX ?? 0;
-  const prevVelZ = state.velZ ?? 0;
   const responseK = 1 - Math.exp(-(hasInput ? 9.0 : 12.0) * safeDt);
   let velX = prevVelX + (targetVelX - prevVelX) * responseK;
   let velZ = prevVelZ + (targetVelZ - prevVelZ) * responseK;
@@ -764,35 +880,40 @@ export function stepFirstPersonMotion(
     velX = prevVelX * (1 - stopK);
     velZ = prevVelZ * (1 - stopK);
   }
+  if (!Number.isFinite(velX)) velX = 0;
+  if (!Number.isFinite(velZ)) velZ = 0;
 
   const moveDist = Math.hypot(velX, velZ) * safeDt;
-  const rawX = state.x + velX * safeDt;
-  const rawZ = state.z + velZ * safeDt;
+  const rawX = x0 + velX * safeDt;
+  const rawZ = z0 + velZ * safeDt;
 
-  const clamped = clampToWalkBounds(rawX, rawZ, bounds, openApertures, obstacles);
-  const actualDist = Math.hypot(clamped.x - state.x, clamped.z - state.z);
+  const clamped = clampToWalkBounds(rawX, rawZ, b, openApertures, obstacles);
+  const actualDist = Math.hypot(clamped.x - x0, clamped.z - z0);
   const actualSpeed = actualDist / safeDt;
 
-  const floorY = sampleFloorElevation(clamped.x, clamped.z, bounds);
+  const floorY = sampleFloorElevation(clamped.x, clamped.z, b);
   const targetEyeH = Math.min(
-    bounds.ceilingY - 0.35,
+    b.ceilingY - 0.35,
     input.crouch ? CROUCH_EYE_HEIGHT : STANDING_EYE_HEIGHT,
   );
   const targetY = floorY + targetEyeH;
 
   // Smooth exponential approach for crouch / stairs elevation
   const blend = 1 - Math.exp(-11 * safeDt);
-  const nextY = state.y + (targetY - state.y) * blend;
+  const nextY = y0 + (targetY - y0) * blend;
 
   // Natural survival-horror head-bobbing + footstep cadence
-  let bobPhase = state.bobPhase;
-  let bobOffsetY = state.bobOffsetY;
-  let bobOffsetX = state.bobOffsetX;
-  let stepAccumulator = state.stepAccumulator;
+  let bobPhase = bobPhase0;
+  let bobOffsetY = bobOffsetY0;
+  let bobOffsetX = bobOffsetX0;
+  let stepAccumulator = stepAccum0;
   let didFootstep = false;
 
-  if (input.headBob === false) {
-    // Head-bob disabled: hold offsets at zero, keep the phase so re-enabling continues smoothly.
+  const bobEnabled = resolveHeadBobEnabled(input.headBob, input.reducedMotion);
+
+  if (!bobEnabled) {
+    // Head-bob disabled (player switch or OS reduced motion): hold offsets at
+    // zero, keep the phase so re-enabling continues smoothly.
     bobOffsetY = 0;
     bobOffsetX = 0;
   } else if (actualDist > 0.002 && moveDist > 0.001) {
@@ -820,7 +941,7 @@ export function stepFirstPersonMotion(
       x: clamped.x,
       y: nextY,
       z: clamped.z,
-      yaw: state.yaw,
+      yaw: yaw0,
       pitch: clampedPitch,
       crouching: input.crouch,
       bobPhase,
@@ -844,20 +965,26 @@ export function findNearestPortalInReach(
   portals: DoorPortalSpec[],
   maxDistance = 2.35,
 ): DoorPortalSpec | null {
+  const posFinite = playerPos.every((v) => Number.isFinite(v));
+  const dirFinite = lookDir.every((v) => Number.isFinite(v));
+  const safeMax = Number.isFinite(maxDistance) && maxDistance > 0 ? maxDistance : 2.35;
+  if (!posFinite || !dirFinite) return null;
+
   let best: DoorPortalSpec | null = null;
   let bestScore = Infinity;
 
   for (const portal of portals) {
+    if (!portal.position.every((v) => Number.isFinite(v))) continue;
     const dx = portal.position[0] - playerPos[0];
     const dy = portal.position[1] - playerPos[1];
     const dz = portal.position[2] - playerPos[2];
     const dist = Math.hypot(dx, dy * 0.5, dz);
-    if (dist > maxDistance) continue;
+    if (!Number.isFinite(dist) || dist > safeMax) continue;
 
     const inv = dist > 0.001 ? 1 / dist : 1;
     const dot = (dx * lookDir[0] + dz * lookDir[2]) * inv;
     // Must be roughly facing the doorway (within ~65 deg) or standing right beside it (< 1.1m)
-    if (dot < 0.35 && dist > 1.1) continue;
+    if (!Number.isFinite(dot) || (dot < 0.35 && dist > 1.1)) continue;
 
     const score = dist - dot * 0.65;
     if (score < bestScore) {
@@ -876,6 +1003,9 @@ export function computeYawPitchFromLook(
   pos: [number, number, number],
   target: [number, number, number],
 ): { yaw: number; pitch: number } {
+  const posFinite = pos.every((v) => Number.isFinite(v));
+  const targetFinite = target.every((v) => Number.isFinite(v));
+  if (!posFinite || !targetFinite) return { yaw: 0, pitch: 0 };
   const dx = target[0] - pos[0];
   const dy = target[1] - pos[1];
   const dz = target[2] - pos[2];

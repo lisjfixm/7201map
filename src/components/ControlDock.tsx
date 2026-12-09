@@ -1,14 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FLOOR_META,
-  MAIN_ROUTE_ORDER,
   SCALE_ORDER,
   SCALE_PRESETS,
   ZONES,
   computeScaledCameras,
   getZoneScaledMetrics,
   type CameraPresetSpec,
-  type FloorKey,
   type ScalePreset,
   type SubAreaSpec,
   type ZoneId,
@@ -20,6 +17,7 @@ import {
   QUALITY_PROFILES,
   type QualityPreset,
 } from '../three/qualityConfig';
+import { groupZonesByFloor, resolveRouteNeighbors } from './dockNavigation';
 import {
   IconChecklist,
   IconChevronDown,
@@ -73,8 +71,6 @@ interface ControlDockProps {
 
 type PopoverKind = 'zones' | 'doors' | 'subareas' | 'params' | null;
 
-const FLOOR_ORDER: FloorKey[] = ['PLAN', 'B0', 'B1', 'B2', 'B3', 'B4', 'B5', 'LOOP5'];
-
 export const ControlDock: React.FC<ControlDockProps> = ({
   zone,
   scalePreset,
@@ -127,21 +123,13 @@ export const ControlDock: React.FC<ControlDockProps> = ({
     };
   }, [activePopover]);
 
-  const groupedZones = useMemo(() => {
-    return FLOOR_ORDER.map((fk) => ({
-      floor: fk,
-      meta: FLOOR_META[fk],
-      items: ZONES.filter((z) => z.floor === fk),
-    }));
-  }, []);
+  const groupedZones = useMemo(() => groupZonesByFloor(ZONES), []);
 
   const metrics = useMemo(() => getZoneScaledMetrics(zone, scalePreset), [zone, scalePreset]);
   const scaledCameras = useMemo(() => computeScaledCameras(zone, scalePreset), [zone, scalePreset]);
   const qualityProfile = QUALITY_PROFILES[qualityPreset];
 
-  const routeIdx = MAIN_ROUTE_ORDER.indexOf(zone.id);
-  const prevId = MAIN_ROUTE_ORDER[(routeIdx - 1 + MAIN_ROUTE_ORDER.length) % MAIN_ROUTE_ORDER.length];
-  const nextId = MAIN_ROUTE_ORDER[(routeIdx + 1) % MAIN_ROUTE_ORDER.length];
+  const { prevId, nextId } = resolveRouteNeighbors(zone.id);
 
   const togglePopover = (kind: Exclude<PopoverKind, null>) => {
     setActivePopover((prev) => (prev === kind ? null : kind));
@@ -159,9 +147,9 @@ export const ControlDock: React.FC<ControlDockProps> = ({
       className="fixed bottom-0 sm:bottom-4 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(1180px,95vw)] z-20 pointer-events-none select-none"
     >
       <div
+        className="dock-panel-slide"
         style={{
           transform: collapsed ? 'translateY(calc(100% - 26px))' : 'translateY(0)',
-          transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
         {/* Popover 1: Full architectural zone directory */}
@@ -699,6 +687,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   onOpenSave();
                 }}
                 title="存檔槽與解謎進度"
+                aria-label="存檔槽與解謎進度"
                 className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <IconDocument className="w-3.5 h-3.5 text-[#7cc4ab]" />
@@ -712,6 +701,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   onOpenSettings();
                 }}
                 title="遊戲設定：畫質、音訊、靈敏度與左右手配置"
+                aria-label="開啟遊戲設定"
                 className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <IconSliders className="w-3.5 h-3.5 text-[#c8a56a]" />
@@ -725,6 +715,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   onOpenMaterials();
                 }}
                 title="檢視 M01–M12 程序化材質圖集"
+                aria-label="檢視程序化材質圖集"
                 className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <IconSwatch className="w-3.5 h-3.5" />
@@ -738,6 +729,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   onOpenAudit();
                 }}
                 title="檢視規格總表、自檢清單與提示詞"
+                aria-label="檢視規格總表與提示詞"
                 className="flex items-center gap-1.5 h-8 px-2 rounded-md text-xs text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <IconChecklist className="w-3.5 h-3.5" />

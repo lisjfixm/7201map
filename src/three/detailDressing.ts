@@ -18,8 +18,14 @@ import {
 import {
   getQualityProfile,
   getZoneDetailBudget,
+  resolveBulkheadTone,
+  resolveParticleCount,
+  resolveParticlesEnabled,
+  selectDetailTierCount,
+  BUILDER_DEFAULT_SOFTWARE_GL,
   type QualityPreset,
 } from './qualityConfig';
+import { resolveBulkheadPalette } from './zoneLighting';
 
 export interface DetailDressingHandle {
   group: THREE.Group;
@@ -145,6 +151,9 @@ export function createOverturnedDeskAndChair(mats: LabMaterialLibrary, seed: num
 /** 1C. Narrative clutter: 2-tier brushed stainless laboratory utility push-cart */
 export function createUtilityPushCart(mats: LabMaterialLibrary, seed: number): THREE.Group {
   const g = new THREE.Group();
+  // Two-tier trolley: shelf body blocks the walk path; casters are just geometry.
+  g.userData.isSolidObstacle = true;
+  g.userData.colliderHalfSize = [0.4, 0.24];
   const rng = makeRng(seed);
 
   // 4 caster wheels + corner tubular uprights
@@ -201,7 +210,7 @@ export function createUtilityPushCart(mats: LabMaterialLibrary, seed: number): T
  * Wall plaster crack: a low-poly irregular dark strip cluster mounted on a wall.
  * Density is gated by detailTier in the composer; no interaction wiring.
  */
-export function createWallCrack(mats: LabMaterialLibrary, seed: number): THREE.Group {
+export function createWallCrack(_mats: LabMaterialLibrary, seed: number): THREE.Group {
   const g = new THREE.Group();
   const rng = makeRng(seed);
   const mat = new THREE.MeshBasicMaterial({
@@ -229,8 +238,7 @@ export function createWallCrack(mats: LabMaterialLibrary, seed: number): THREE.G
  * Eye-zone cool-white screen spill: a faint cold radial glow decal mounted on a wall.
  * Decorative only; does not add a shadow-casting light.
  */
-export function createCoolScreenSpill(mats: LabMaterialLibrary): THREE.Group {
-  const g = new THREE.Group();
+export function createCoolScreenSpill(mats: LabMaterialLibrary): THREE.Group {  const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({
     map: mats.puddleSheenTex,
     color: 0xbfe0f5,
@@ -257,6 +265,147 @@ export function createCondensationDroplets(mats: LabMaterialLibrary, seed: numbe
     drop.position.set((rng() - 0.5) * 1.2, 0.12 + rng() * 0.55, 0);
     g.add(drop);
   }
+  return g;
+}
+
+/**
+ * Corridor wear: irregular peeled-plaster flakes mounted on a wall, exposing a
+ * darker underlayer. Cheap thin boxes; no interaction wiring.
+ */
+export function createPlasterPeel(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  const underMat = new THREE.MeshBasicMaterial({
+    color: 0x2a2620,
+    transparent: true,
+    opacity: 0.5,
+    depthWrite: false,
+  });
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.36), underMat);
+  under.position.z = 0.001;
+  g.add(under);
+  const flakes = 3 + Math.floor(rng() * 3);
+  for (let i = 0; i < flakes; i++) {
+    const w = 0.12 + rng() * 0.22;
+    const h = 0.1 + rng() * 0.2;
+    const flake = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.004), mats.concrete);
+    flake.position.set((rng() - 0.5) * 0.3, (rng() - 0.5) * 0.28, 0.004 + i * 0.001);
+    flake.rotation.z = (rng() - 0.5) * 0.5;
+    g.add(flake);
+  }
+  return g;
+}
+
+/**
+ * Floor clutter: a dusty folded rag/cloth with two soft ridges, dull grey-beige.
+ */
+export function createDustCloth(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  const clothMat = new THREE.MeshStandardMaterial({
+    color: 0x8a8272,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 0.22), clothMat);
+  base.position.y = 0.01;
+  base.castShadow = true;
+  const ridge1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.018, 0.06), clothMat);
+  ridge1.position.set(0.02, 0.026, -0.05);
+  ridge1.rotation.y = 0.18;
+  const ridge2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.016, 0.05), clothMat);
+  ridge2.position.set(-0.04, 0.024, 0.06);
+  ridge2.rotation.y = -0.22;
+  g.add(base, ridge1, ridge2);
+  g.rotation.y = rng() * Math.PI * 2;
+  addContactShadow(g, mats, 0.32, 0.24, 0.3);
+  return g;
+}
+
+/**
+ * Wall-mounted pinned notice board: worn wood frame, pale cork backing and three
+ * loose paper slips held by red push pins. Decorative only; non-blocking.
+ */
+export function createWallNoticeBoard(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.36, 0.024), mats.woodWorn);
+  const cork = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.012), mats.fabricPale);
+  cork.position.z = 0.014;
+  g.add(frame, cork);
+
+  for (let i = 0; i < 3; i++) {
+    const slip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.006), mats.paper);
+    slip.position.set((rng() - 0.5) * 0.26, (rng() - 0.5) * 0.16, 0.022);
+    slip.rotation.z = (rng() - 0.5) * 0.25;
+    g.add(slip);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), mats.redValve);
+    pin.position.set(slip.position.x, slip.position.y + 0.05, 0.027);
+    g.add(pin);
+  }
+
+  return g;
+}
+
+/**
+ * Eye-zone fixture: a thin cool-white wall light strip with end brackets.
+ * Emissive only; does not add a shadow-casting point light.
+ */
+export function createColdLightStrip(mats: LabMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const stripMat = new THREE.MeshStandardMaterial({
+    color: 0xdfeef7,
+    emissive: 0x9ccae8,
+    emissiveIntensity: 0.9,
+    roughness: 0.4,
+  });
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.02), stripMat);
+  const bracketL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.03), mats.darkMetal);
+  bracketL.position.x = -0.47;
+  const bracketR = bracketL.clone();
+  bracketR.position.x = 0.47;
+  g.add(strip, bracketL, bracketR);
+  return g;
+}
+
+/**
+ * Mouth/nose-zone dampness: a faint vertical wall streak ending in a small drop.
+ * Transparent decal strip; no interaction wiring.
+ */
+export function createDripStreak(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  const streakMat = new THREE.MeshBasicMaterial({
+    color: 0x241d18,
+    transparent: true,
+    opacity: 0.4,
+    depthWrite: false,
+  });
+  const len = 0.35 + rng() * 0.3;
+  const streak = new THREE.Mesh(new THREE.PlaneGeometry(0.05, len), streakMat);
+  streak.position.y = -len / 2;
+  const drop = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), mats.glassJar);
+  drop.position.y = -len - 0.01;
+  g.add(streak, drop);
+  return g;
+}
+
+/**
+ * Ear-zone clutter: a small offset stack of loose documents resting on the floor.
+ */
+export function createPaperStack(mats: LabMaterialLibrary, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const rng = makeRng(seed);
+  const n = 3 + Math.floor(rng() * 3);
+  for (let i = 0; i < n; i++) {
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.008, 0.32), mats.paper);
+    sheet.position.set((rng() - 0.5) * 0.05, 0.005 + i * 0.008, (rng() - 0.5) * 0.05);
+    sheet.rotation.y = (rng() - 0.5) * 0.3;
+    sheet.castShadow = true;
+    g.add(sheet);
+  }
+  addContactShadow(g, mats, 0.28, 0.36, 0.3);
   return g;
 }
 
@@ -512,6 +661,9 @@ export function createGlasswareCluster(mats: LabMaterialLibrary, seed: number): 
 /** 3B. Laboratory equipment: chemical workstation bench with epoxy top, riser shelf & glassware */
 export function createLabWorkstation(mats: LabMaterialLibrary, seed: number): THREE.Group {
   const g = new THREE.Group();
+  // Upright bench tabletop: a solid waist-high surface the player cannot walk through.
+  g.userData.isSolidObstacle = true;
+  g.userData.colliderHalfSize = [0.8, 0.36];
 
   // Heavy dark epoxy tabletop
   const top = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.06, 0.78), mats.worktopEpoxyMat);
@@ -574,6 +726,9 @@ export function createLabWorkstation(mats: LabMaterialLibrary, seed: number): TH
 /** 3C. Laboratory equipment: 19-inch instrument / server rack cabinet with emissive status faceplate */
 export function createEquipmentServerRack(mats: LabMaterialLibrary): THREE.Group {
   const g = new THREE.Group();
+  // Floor-standing instrument chassis: full-height solid, blocks the walk path.
+  g.userData.isSolidObstacle = true;
+  g.userData.colliderHalfSize = [0.32, 0.34];
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.92, 0.72), mats.darkMetal);
   chassis.position.y = 0.96;
@@ -766,6 +921,7 @@ export function createPracticalBulkheadLight(
   withVolumetricCone: boolean,
 ): { group: THREE.Group; glowMat: THREE.MeshStandardMaterial; cone?: THREE.Mesh } {
   const g = new THREE.Group();
+  const palette = resolveBulkheadPalette(tone);
 
   const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.07, 12), mats.darkMetal);
   housing.rotation.x = Math.PI / 2;
@@ -791,7 +947,7 @@ export function createPracticalBulkheadLight(
 
   let cone: THREE.Mesh | undefined;
   if (withVolumetricCone) {
-    const coneColor = tone === 'red' ? 0xd94436 : tone === 'cold' ? 0x9ccae8 : 0xf5c87a;
+    const coneColor = palette.coneHex;
     const coneGeo = new THREE.ConeGeometry(0.88, 2.2, 14, 1, true);
     coneGeo.translate(0, -1.1, 0);
     const coneMat = new THREE.MeshBasicMaterial({
@@ -954,18 +1110,24 @@ export function applyZoneDetailDressing(
     y: number,
     inset = 0.015,
   ) => {
+    // Measure the creator-native local footprint first, then push the mounted
+    // group so its back face sits `inset` off the new wall plane (no center-on-
+    // wall placement that lets shallow/depth hardware poke through the shell).
+    obj.updateMatrixWorld(true);
+    const localBox = new THREE.Box3().setFromObject(obj);
+    const backLocalZ = localBox.isEmpty() ? 0 : localBox.min.z;
     if (wall === 'N') {
-      obj.position.set(along, y, -d / 2 + inset);
       obj.rotation.y = 0;
+      obj.position.set(along, y, -d / 2 + inset - backLocalZ);
     } else if (wall === 'S') {
-      obj.position.set(along, y, d / 2 - inset);
       obj.rotation.y = Math.PI;
+      obj.position.set(along, y, d / 2 - inset + backLocalZ);
     } else if (wall === 'W') {
-      obj.position.set(-w / 2 + inset, y, along);
       obj.rotation.y = Math.PI / 2;
+      obj.position.set(-w / 2 + inset - backLocalZ, y, along);
     } else {
-      obj.position.set(w / 2 - inset, y, along);
       obj.rotation.y = -Math.PI / 2;
+      obj.position.set(w / 2 - inset + backLocalZ, y, along);
     }
     group.add(obj);
   };
@@ -1012,7 +1174,7 @@ export function applyZoneDetailDressing(
   // --- 3. Fire-Safety Focus: Signage Station, Bulkheads, Dangling Wires, Reflective Puddles ---
   const animatedCables: { group: THREE.Group; phase: number }[] = [];
   const animatedBulkheads: { mat: THREE.MeshStandardMaterial; baseIntensity: number; flicker: boolean; phase: number }[] = [];
-  const animatedVolCones: THREE.Mesh[] = [];
+  const animatedVolCones: { mesh: THREE.Mesh; phase: number }[] = [];
 
   for (let i = 0; i < budget.fireStations; i++) {
     const wall = zoneId === 'Z01' && i === 0 ? 'E' : pickWallSide(i);
@@ -1026,12 +1188,7 @@ export function applyZoneDetailDressing(
     mountOnWall(station, wall, along, 0, 0.01);
   }
 
-  const bulkheadTone: 'warm' | 'red' | 'cold' =
-    budget.profile === 'core'
-      ? 'red'
-      : budget.profile === 'lab' || budget.profile === 'cold' || budget.profile === 'surveillance'
-        ? 'cold'
-        : 'warm';
+  const bulkheadTone = resolveBulkheadTone(budget.profile);
 
   let extraLightsAdded = 0;
   for (let i = 0; i < budget.practicalBulkheads; i++) {
@@ -1043,7 +1200,10 @@ export function applyZoneDetailDressing(
       if (isNearDoorway(wall, along, 0.75)) continue;
     }
     const tone = i % 3 === 1 ? 'red' : bulkheadTone;
-    const useVol = i < budget.volumetricShafts;
+    // R15: wall-mounted caged bulkheads do not project the wide 2.2 m volumetric
+    // shaft; its 0.88 m flare pierces the side shell and pokes above the ceiling.
+    // The lens, wire cage and accent PointLight still carry the practical glow.
+    const useVol = false;
     const bh = createPracticalBulkheadLight(mats, tone, useVol);
     mountOnWall(bh.group, wall, along, Math.min(h - 0.42, 2.22), 0.01);
     animatedBulkheads.push({
@@ -1052,11 +1212,11 @@ export function applyZoneDetailDressing(
       flicker: i % 2 === 1,
       phase: i * 1.9 + rng() * 3,
     });
-    if (bh.cone) animatedVolCones.push(bh.cone);
+    if (bh.cone) animatedVolCones.push({ mesh: bh.cone, phase: rng() * Math.PI * 2 });
 
     if (extraLightsAdded < qp.maxExtraLights) {
-      const lColor = tone === 'red' ? 0xd94436 : tone === 'cold' ? 0x9cd0f2 : 0xffbe66;
-      const pl = new THREE.PointLight(lColor, tone === 'red' ? 1.45 : 1.75, Math.min(9.5, Math.max(w, d) * 0.65), 1.85);
+      const accentPalette = resolveBulkheadPalette(tone);
+      const pl = new THREE.PointLight(accentPalette.lightHex, accentPalette.lightIntensity, Math.min(9.5, Math.max(w, d) * 0.65), 1.85);
       pl.position.set(0, -0.06, 0.24);
       bh.group.add(pl);
       extraLightsAdded++;
@@ -1076,8 +1236,7 @@ export function applyZoneDetailDressing(
   }
 
   // Reflective floor puddles (積水反光) — tinted by zone lighting for authentic specular glints
-  const puddleGlint =
-    bulkheadTone === 'red' ? 0xff988c : bulkheadTone === 'cold' ? 0xbde4ff : 0xf5d7a4;
+  const puddleGlint = resolveBulkheadPalette(bulkheadTone).glintHex;
 
   for (let i = 0; i < budget.puddles; i++) {
     let px = 0;
@@ -1106,7 +1265,7 @@ export function applyZoneDetailDressing(
   const zoneSeed = zoneId.charCodeAt(1) * 919 + zoneId.charCodeAt(2) * 353;
 
   // Plaster cracks: sparse on standard, denser on higher tiers; keep clear of doorways.
-  const crackCount = qp.detailTier === 1 ? 1 : qp.detailTier === 2 ? 2 : 3;
+  const crackCount = selectDetailTierCount(qp.detailTier, 1, 2, 3);
   for (let i = 0; i < crackCount; i++) {
     const wall = pickWallSide(i + 5);
     const span = wall === 'N' || wall === 'S' ? w : d;
@@ -1116,42 +1275,60 @@ export function applyZoneDetailDressing(
     mountOnWall(crack, wall, along, 0.42, 0.012);
   }
 
-  // Drifting dust motes across the room; standard stays light.
-  const dustCount = qp.detailTier === 1 ? 16 : qp.detailTier === 2 ? 28 : 40;
-  group.add(
-    createFloatingDust(
-      mats,
-      {
-        minX: -w / 2 + 0.35,
-        maxX: w / 2 - 0.35,
-        minY: 0.35,
-        maxY: Math.max(0.8, h - 0.35),
-        minZ: -d / 2 + 0.35,
-        maxZ: d / 2 - 0.35,
-      },
-      dustCount,
-      6100 + zoneSeed,
-      { color: 0xe6dfcf, size: 0.06, opacity: 0.4 },
-    ),
+  // Drifting dust motes across the room; standard stays light. Particle
+  // visibility and density are resolved through the quality profile guards
+  // (see resolveParticlesEnabled / resolveParticleCount); the engine's own
+  // software-GL detection overrides the builder default on the GPU path.
+  const particlesEnabled = resolveParticlesEnabled({
+    isSoftwareGl: BUILDER_DEFAULT_SOFTWARE_GL,
+    enableParticles: qp.enableParticles,
+  });
+  const dustCount = resolveParticleCount(
+    selectDetailTierCount(qp.detailTier, 16, 28, 40),
+    { isSoftwareGl: BUILDER_DEFAULT_SOFTWARE_GL, particleDensityMultiplier: qp.particleDensityMultiplier },
   );
+  if (particlesEnabled && dustCount > 0) {
+    group.add(
+      createFloatingDust(
+        mats,
+        {
+          minX: -w / 2 + 0.35,
+          maxX: w / 2 - 0.35,
+          minY: 0.35,
+          maxY: Math.max(0.8, h - 0.35),
+          minZ: -d / 2 + 0.35,
+          maxZ: d / 2 - 0.35,
+        },
+        dustCount,
+        6100 + zoneSeed,
+        { color: 0xe6dfcf, size: 0.06, opacity: 0.4 },
+      ),
+    );
+  }
 
   // Ear (archive) oppressive maze: low-lying thin mist near the floor.
   if (budget.profile === 'archive') {
-    const mist = createFloatingDust(
-      mats,
-      {
-        minX: -w / 2 + 0.4,
-        maxX: w / 2 - 0.4,
-        minY: 0.15,
-        maxY: 0.7,
-        minZ: -d / 2 + 0.4,
-        maxZ: d / 2 - 0.4,
-      },
-      qp.detailTier >= 2 ? 14 : 8,
-      5200 + zoneSeed,
-      { isMist: true, opacity: 0.22, size: 1.5 },
+    const mistCount = resolveParticleCount(
+      selectDetailTierCount(qp.detailTier, 8, 14, 14),
+      { isSoftwareGl: BUILDER_DEFAULT_SOFTWARE_GL, particleDensityMultiplier: qp.particleDensityMultiplier },
     );
-    group.add(mist);
+    if (particlesEnabled && mistCount > 0) {
+      const mist = createFloatingDust(
+        mats,
+        {
+          minX: -w / 2 + 0.4,
+          maxX: w / 2 - 0.4,
+          minY: 0.15,
+          maxY: 0.7,
+          minZ: -d / 2 + 0.4,
+          maxZ: d / 2 - 0.4,
+        },
+        mistCount,
+        5200 + zoneSeed,
+        { isMist: true, opacity: 0.22, size: 1.5 },
+      );
+      group.add(mist);
+    }
   }
 
   // Eye (surveillance) cold light: faint cool-white screen spill on a wall.
@@ -1162,9 +1339,63 @@ export function applyZoneDetailDressing(
 
   // Mouth (core) dampness: condensation droplets along the lower wall band.
   if (budget.profile === 'core') {
-    const dropletCount = qp.detailTier === 1 ? 10 : qp.detailTier === 2 ? 16 : 22;
+    const dropletCount = selectDetailTierCount(qp.detailTier, 10, 16, 22);
     const droplets = createCondensationDroplets(mats, 5300 + zoneSeed, dropletCount);
     mountOnWall(droplets, 'N', 0, 0, 0.012);
+  }
+
+  // --- 3c. Per-zone wall wear & fixtures, gated by detailTier ---
+  const tierCount = (t1: number, t2: number, t3: number) =>
+    selectDetailTierCount(qp.detailTier, t1, t2, t3);
+
+  // Eye (surveillance) zone: thin cold light strips high on an available wall.
+  if (budget.profile === 'surveillance') {
+    const stripCount = tierCount(1, 1, 2);
+    for (let i = 0; i < stripCount; i++) {
+      const wall = pickWallSide(i + 7);
+      const span = wall === 'N' || wall === 'S' ? w : d;
+      const along = ((i + 0.5) / stripCount - 0.5) * Math.max(0.6, span - 1.6);
+      if (isNearDoorway(wall, along, 0.7)) continue;
+      const strip = createColdLightStrip(mats);
+      mountOnWall(strip, wall, along, Math.min(h - 0.5, 2.15), 0.012);
+    }
+  }
+
+  // Mouth / nose zone: faint vertical damp streaks on the lower wall band.
+  if (budget.profile === 'core' || budget.profile === 'lab' || budget.profile === 'cold') {
+    const streakCount = tierCount(2, 3, 4);
+    for (let i = 0; i < streakCount; i++) {
+      const wall = pickWallSide(i + 9);
+      const span = wall === 'N' || wall === 'S' ? w : d;
+      const along = ((i + 0.5) / streakCount - 0.5) * Math.max(0.6, span - 1.6);
+      if (isNearDoorway(wall, along, 0.7)) continue;
+      const streak = createDripStreak(mats, 5400 + i * 41 + zoneSeed);
+      mountOnWall(streak, wall, along, 1.5, 0.012);
+    }
+  }
+
+  // Corridors / lobby / mirror halls: peeled plaster flakes on the walls.
+  if (budget.profile === 'corridor' || budget.profile === 'mirror' || budget.profile === 'lobby') {
+    const peelCount = tierCount(1, 2, 2);
+    for (let i = 0; i < peelCount; i++) {
+      const wall = pickWallSide(i + 11);
+      const span = wall === 'N' || wall === 'S' ? w : d;
+      const along = ((i + 0.5) / peelCount - 0.5) * Math.max(0.6, span - 1.6);
+      if (isNearDoorway(wall, along, 0.7)) continue;
+      const peel = createPlasterPeel(mats, 5500 + i * 43 + zoneSeed);
+      mountOnWall(peel, wall, along, 1.1, 0.012);
+    }
+  }
+
+  // Archive / dorm / lobby / mirror halls: a pinned wall notice board off the main sightline.
+  if (budget.profile === 'archive' || budget.profile === 'dorm' || budget.profile === 'lobby' || budget.profile === 'mirror') {
+    const boardWall = pickWallSide(13);
+    const boardSpan = boardWall === 'N' || boardWall === 'S' ? w : d;
+    const boardAlong = ((rng() - 0.5) * Math.max(0.6, boardSpan - 1.8));
+    if (!isNearDoorway(boardWall, boardAlong, 0.8)) {
+      const board = createWallNoticeBoard(mats, 5600 + zoneSeed);
+      mountOnWall(board, boardWall, boardAlong, 1.45, 0.012);
+    }
   }
 
   // --- 4. Lab Instruments, Equipment Cabinets & Narrative Clutter on Floor ---
@@ -1219,8 +1450,8 @@ export function applyZoneDetailDressing(
   // Laboratory workstations (工作室)
   placeOnFloor(() => createLabWorkstation(mats, 900 + Math.floor(rng() * 500)), 0.88, true, budget.workstations);
 
-  // Reagent shelves (試劑架)
-  placeOnFloor(() => createReagentShelf(mats, 1200 + Math.floor(rng() * 500)), 0.96, true, budget.reagentRacks);
+  // Reagent shelves (試劑架) — reserve radius matches the 1.0m half-width collider
+  placeOnFloor(() => createReagentShelf(mats, 1200 + Math.floor(rng() * 500)), 1.02, true, budget.reagentRacks);
 
   // Utility push carts (推車)
   placeOnFloor(() => createUtilityPushCart(mats, 1500 + Math.floor(rng() * 500)), 0.62, false, budget.pushCarts);
@@ -1238,6 +1469,24 @@ export function applyZoneDetailDressing(
     return c;
   }, 0.32, false, budget.glasswareSets);
 
+  // Ear (archive) zone: loose document stacks along the room edges.
+  placeOnFloor(
+    () => createPaperStack(mats, 2600 + Math.floor(rng() * 500)),
+    0.3,
+    true,
+    budget.profile === 'archive' ? tierCount(1, 1, 2) : 0,
+  );
+
+  // Corridors / archive / mirror halls: dusty folded rags on the floor.
+  placeOnFloor(
+    () => createDustCloth(mats, 2700 + Math.floor(rng() * 500)),
+    0.28,
+    false,
+    budget.profile === 'corridor' || budget.profile === 'mirror' || budget.profile === 'archive'
+      ? tierCount(1, 1, 2)
+      : 0,
+  );
+
   // Extra instanced papers, debris chunks & scuffs scaling with quality preset (碎屑與痕跡)
   addInstancedZoneClutter(
     group,
@@ -1252,7 +1501,7 @@ export function applyZoneDetailDressing(
     {
       papers: budget.extraPapers,
       rubble: budget.extraRubble,
-      scuffs: Math.round(14 * qp.clutterMultiplier),
+      scuffs: budget.extraScuffs,
     },
   );
 
@@ -1260,26 +1509,32 @@ export function applyZoneDetailDressing(
   // Note: the shared puddle normal-map offset is driven exclusively by the engine tick
   // (SceneEngine.renderFrame loop); this callback must not write the same texture offset.
   const animate = (elapsed: number, _delta: number, loopLevel: number) => {
+    const safeElapsed = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+    const safeLevel = Number.isFinite(loopLevel) ? Math.max(1, loopLevel) : 1;
     // Gentle airflow sway on dangling ceiling cables
     for (let i = 0; i < animatedCables.length; i++) {
       const item = animatedCables[i];
-      item.group.rotation.z = Math.sin(elapsed * 0.9 + item.phase) * 0.022;
-      item.group.rotation.x = Math.cos(elapsed * 0.72 + item.phase) * 0.015;
+      const phase = Number.isFinite(item.phase) ? item.phase : 0;
+      item.group.rotation.z = Math.sin(safeElapsed * 0.9 + phase) * 0.022;
+      item.group.rotation.x = Math.cos(safeElapsed * 0.72 + phase) * 0.015;
     }
 
     // Subtle ballast instability on caged bulkhead sconces
     for (let i = 0; i < animatedBulkheads.length; i++) {
       const b = animatedBulkheads[i];
       if (b.flicker) {
-        const wave = Math.sin(elapsed * 11.3 + b.phase) * Math.sin(elapsed * 2.9 + b.phase * 0.5);
+        const bPhase = Number.isFinite(b.phase) ? b.phase : 0;
+        const wave = Math.sin(safeElapsed * 11.3 + bPhase) * Math.sin(safeElapsed * 2.9 + bPhase * 0.5);
         const dip = wave > 0.78 ? 0.32 : 1.0;
-        b.mat.emissiveIntensity = b.baseIntensity * dip * Math.max(0.6, 1 - (loopLevel - 1) * 0.08);
+        b.mat.emissiveIntensity = b.baseIntensity * dip * Math.max(0.6, 1 - (safeLevel - 1) * 0.08);
       }
     }
 
     for (let i = 0; i < animatedVolCones.length; i++) {
-      const mat = animatedVolCones[i].material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.048 + Math.sin(elapsed * 0.8 + i) * 0.01;
+      const cone = animatedVolCones[i];
+      const conePhase = Number.isFinite(cone.phase) ? cone.phase : 0;
+      const mat = cone.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.048 + Math.sin(safeElapsed * 0.8 + conePhase) * 0.01;
     }
   };
 

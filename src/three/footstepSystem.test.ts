@@ -9,6 +9,7 @@ import {
   stepFootstepTracker,
   synthesizeFootstepParams,
   type FootstepSurface,
+  type FootstepTrackerState,
 } from './footstepSystem';
 
 function makeSeededRng(seed: number): () => number {
@@ -44,6 +45,16 @@ test('footstep cadence scales intensity and stride smoothly with velocity and st
   assert.ok(crouch.normalizedIntensity < walk.normalizedIntensity, 'crouch is quieter than walk');
   assert.ok(walk.normalizedIntensity < sprint.normalizedIntensity, 'sprint is louder than walk');
   assert.ok(sprint.minIntervalSec < walk.minIntervalSec, 'sprint allows faster step cadence');
+});
+
+test('non-finite speed falls back to a stationary, finite cadence', () => {
+  for (const bad of [NaN, Infinity, -Infinity, -5]) {
+    const cadence = computeFootstepCadence(bad, false, false);
+    assert.ok(Number.isFinite(cadence.normalizedIntensity), `${bad} intensity must be finite`);
+    assert.ok(cadence.normalizedIntensity >= 0.16, `${bad} intensity floors at 0.16`);
+    assert.ok(Number.isFinite(cadence.strideMeters) && cadence.strideMeters > 0);
+    assert.ok(Number.isFinite(cadence.minIntervalSec) && cadence.minIntervalSec > 0);
+  }
 });
 
 test('footstep synthesis produces distinct randomized parameters across surfaces and avoids immediate repeats', () => {
@@ -84,6 +95,39 @@ test('footstep synthesis produces distinct randomized parameters across surfaces
     freqs.add(Math.round(p.thumpFreqStart * 10));
   }
   assert.ok(freqs.size >= 5, 'randomized pitch varies across steps');
+});
+
+test('a non-finite, non-integer or negative step index degrades to the left-foot safe frame', () => {
+  const rng = makeSeededRng(11);
+  for (const badStep of [NaN, Infinity, -Infinity, 1.7, -3]) {
+    const p = synthesizeFootstepParams(
+      { speed: 2.5, surface: 'tile', crouching: false, sprinting: false, stepIndex: badStep },
+      rng,
+    );
+    assert.equal(p.footSide, 'left');
+    assert.ok(Number.isFinite(p.gain) && Number.isFinite(p.thumpFreqStart));
+  }
+});
+
+test('a corrupt tracker step index resets to a finite sequence on the next trigger', () => {
+  const rng = makeSeededRng(29);
+  const corrupt: FootstepTrackerState = {
+    distanceAccum: 0,
+    cooldownSec: 0,
+    stepIndex: NaN,
+    lastVariantIndex: -1,
+  };
+  const res = stepFootstepTracker(
+    corrupt,
+    { speed: 3.0, distanceMoved: 1.2, dt: 0.05, crouching: false, sprinting: false, surface: 'tile' },
+    rng,
+  );
+  if (res.triggered) {
+    assert.equal(res.nextState.stepIndex, 1);
+  } else {
+    // Still safe: no NaN carried into the next stride.
+    assert.ok(Number.isInteger(res.nextState.stepIndex) && res.nextState.stepIndex >= 0);
+  }
 });
 
 test('velocity tracker suppresses footsteps when idle and triggers proportionally when moving', () => {  const rng = makeSeededRng(42);
@@ -186,4 +230,130 @@ test('tracker cooldown blocks immediate retrigger and partial stride decays when
     assert.equal(res.triggered, null);
   }
   assert.ok(stopped.distanceAccum < 0.6, 'partial stride should decay while stopped');
+});
+
+test('tracker rejects non-finite speed, distance and dt without firing or NaN state', () => {
+  let state = createFootstepTracker();
+  const bad = { speed: NaN, distanceMoved: Infinity, dt: NaN, crouching: false, sprinting: false, surface: 'tile' as FootstepSurface };
+  for (let i = 0; i < 10; i++) {
+    const res = stepFootstepTracker(state, bad);
+    state = res.nextState;
+    assert.equal(res.triggered, null);
+    assert.ok(Number.isFinite(state.distanceAccum) && state.distanceAccum >= 0);
+    assert.ok(Number.isFinite(state.cooldownSec) && state.cooldownSec >= 0);
+  }
+  const neg = stepFootstepTracker(createFootstepTracker(), {
+    speed: -9, distanceMoved: -3, dt: -0.2, crouching: false, sprinting: false, surface: 'tile' as FootstepSurface,
+  });
+  assert.equal(neg.triggered, null);
+});
+
+test('an unrecognized surface tag degrades to the concrete profile with finite parameters', () => {
+  const rng = makeSeededRng(11);
+  const p = synthesizeFootstepParams(
+    { speed: 2.5, surface: 'plasmaRelay' as FootstepSurface, crouching: false, sprinting: false, stepIndex: 0 },
+    rng,
+  );
+  // The raw tag is echoed through as a label, but the acoustic profile resolves
+  // to the concrete fallback so no undefined profile / NaN parameter escapes.
+  for (const v of [p.gain, p.thumpFreqStart, p.thumpFreqEnd, p.filterFreq, p.accentFreq, p.thumpDuration, p.scuffDuration]) {
+    assert.ok(Number.isFinite(v) && v > 0, `surface param must be finite positive: ${v}`);
+  }
+  // Concrete filterQ is 1.15 (softer resonance) rather than the sharp metal 3.1.
+  assert.ok(p.filterQ < 2.0, 'unknown surface must use the soft concrete profile');
+});
+
+test('a corrupt injected rng sample degrades to a finite neutral frame without leaking NaN', () => {
+  const badSamples: Array<number | string> = [NaN, Infinity, -Infinity, -1, 2, -0.4, 1.6];
+  for (const bad of badSamples) {
+    const corruptRng = () => bad as number;
+    const p = synthesizeFootstepParams(
+      { speed: 2.5, surface: 'tile', crouching: false, sprinting: false, stepIndex: 0 },
+      corruptRng,
+    );
+    assert.equal(p.footSide === 'left' || p.footSide === 'right', true, 'foot side stays valid');
+    assert.ok(Number.isInteger(p.variantIndex) && p.variantIndex >= 0 && p.variantIndex <= 3);
+    for (const v of [
+      p.gain,
+      p.thumpFreqStart,
+      p.thumpFreqEnd,
+      p.thumpDuration,
+      p.scuffDuration,
+      p.filterFreq,
+      p.filterQ,
+      p.accentFreq,
+      p.accentGain,
+      p.accentDecay,
+      p.velocityRatio,
+    ]) {
+      assert.ok(Number.isFinite(v), `sample ${String(bad)} must stay finite: ${String(v)}`);
+    }
+    assert.ok(p.gain >= 0.028 && p.gain <= 0.18, 'gain keeps the clamped envelope');
+    assert.ok(p.velocityRatio >= 0 && p.velocityRatio <= 1);
+    for (const v of [p.thumpFreqStart, p.thumpFreqEnd, p.thumpDuration, p.scuffDuration, p.filterFreq, p.filterQ, p.accentFreq, p.accentDecay]) {
+      assert.ok(v > 0, `positive acoustic value required: ${String(v)}`);
+    }
+  }
+});
+
+test('tracker normalizes non-finite carried-over accumulator and cooldown without NaN state', () => {
+  let corrupt = { distanceAccum: NaN, cooldownSec: Infinity, stepIndex: 3, lastVariantIndex: -1 };
+  // Idle input: the corrupt carry-over must decay to a finite non-negative baseline
+  // instead of propagating NaN/Infinity into the next stride.
+  for (let i = 0; i < 10; i++) {
+    const res = stepFootstepTracker(corrupt, {
+      speed: 0,
+      distanceMoved: 0,
+      dt: 0.05,
+      crouching: false,
+      sprinting: false,
+      surface: 'tile' as FootstepSurface,
+    });
+    corrupt = res.nextState;
+    assert.equal(res.triggered, null);
+    assert.ok(Number.isFinite(corrupt.distanceAccum) && corrupt.distanceAccum >= 0);
+    assert.ok(Number.isFinite(corrupt.cooldownSec) && corrupt.cooldownSec >= 0);
+  }
+
+  // Once normalized, a fresh moving frame keeps finite state and does not throw.
+  const moved = stepFootstepTracker(corrupt, {
+    speed: 2.45,
+    distanceMoved: 2.45 * 0.05,
+    dt: 0.05,
+    crouching: false,
+    sprinting: false,
+    surface: 'tile' as FootstepSurface,
+  });
+  assert.ok(Number.isFinite(moved.nextState.distanceAccum));
+  assert.ok(Number.isFinite(moved.nextState.cooldownSec));
+});
+
+test('a corrupt last variant index resets to the no-previous sentinel instead of persisting', () => {
+  const badVariants = [NaN, Infinity, 99, -2, 1.5];
+  for (const bad of badVariants) {
+    const corrupt = { distanceAccum: 0, cooldownSec: 0, stepIndex: 0, lastVariantIndex: bad };
+    const res = stepFootstepTracker(corrupt, {
+      speed: 0,
+      distanceMoved: 0,
+      dt: 0.05,
+      crouching: false,
+      sprinting: false,
+      surface: 'concrete' as FootstepSurface,
+    });
+    assert.equal(res.nextState.lastVariantIndex, -1, `variant ${String(bad)} must reset to -1`);
+  }
+
+  // A valid previous variant (0..3) and the -1 sentinel are preserved.
+  for (const keep of [-1, 0, 3]) {
+    const state = { distanceAccum: 0, cooldownSec: 0, stepIndex: 0, lastVariantIndex: keep };
+    const res = stepFootstepTracker(state, {
+      speed: 0,
+      distanceMoved: 0,
+      dt: 0.05,
+      crouching: false,
+      sprinting: false,
+      surface: 'concrete' as FootstepSurface,
+    });
+    assert.equal(res.nextState.lastVariantIndex, keep);
+  }
 });

@@ -228,7 +228,7 @@ export function computeFootstepCadence(
   crouching: boolean,
   sprinting: boolean,
 ): FootstepCadence {
-  const safeSpeed = Math.max(0, speed);
+  const safeSpeed = Number.isFinite(speed) && speed > 0 ? Math.max(0, speed) : 0;
   // Velocity ratio mapped across crouch (~1.45), walk (~2.45), sprint (~3.9)
   const velocityRatio = Math.max(0, Math.min(1, safeSpeed / 3.9));
 
@@ -268,14 +268,30 @@ export function synthesizeFootstepParams(
   input: FootstepSynthInput,
   rng: () => number = Math.random,
 ): FootstepSynthParams {
-  const profile = SURFACE_PROFILES[input.surface];
+  const profile = SURFACE_PROFILES[input.surface] ?? SURFACE_PROFILES.concrete;
   const cadence = computeFootstepCadence(input.speed, input.crouching, input.sprinting);
-  const footSide: 'left' | 'right' = input.stepIndex % 2 === 0 ? 'left' : 'right';
+  const safeStepIndex =
+    Number.isFinite(input.stepIndex) && Number.isInteger(input.stepIndex) && input.stepIndex >= 0
+      ? input.stepIndex
+      : 0;
+  const footSide: 'left' | 'right' = safeStepIndex % 2 === 0 ? 'left' : 'right';
+
+  // A corrupt injected rng must not leak NaN / Infinity or an out-of-range
+  // sample into the pitch, gain, duration or variant choice. Non-finite samples
+  // fall back to the neutral 0.5 draw; finite samples are clamped to [0, 1).
+  const sample = (): number => {
+    const raw = rng();
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0.5;
+    return Math.min(1, Math.max(0, raw));
+  };
 
   // Pick a randomized variant index (0..3) that avoids immediate repetition
-  let variantIndex = Math.floor(rng() * 4) % 4;
+  let variantIndex = Math.floor(sample() * 4) % 4;
   if (input.lastVariantIndex !== undefined && variantIndex === input.lastVariantIndex) {
-    variantIndex = (variantIndex + 1 + Math.floor(rng() * 2)) % 4;
+    variantIndex = (variantIndex + 1 + Math.floor(sample() * 2)) % 4;
+  }
+  if (!Number.isInteger(variantIndex) || variantIndex < 0 || variantIndex > 3) {
+    variantIndex = 0;
   }
 
   // Subtle left/right foot pitch asymmetry (~3%) plus per-step jitter
@@ -284,34 +300,34 @@ export function synthesizeFootstepParams(
   const velocityPitchBoost = 0.92 + cadence.normalizedIntensity * 0.16;
   const pitchMul = footPitchBias * (1 + variantPitchOffset) * velocityPitchBoost;
 
-  const gainJitter = 0.9 + rng() * 0.2;
+  const gainJitter = 0.9 + sample() * 0.2;
   const gain = Math.max(
     0.028,
     Math.min(0.18, (0.042 + cadence.normalizedIntensity * 0.095) * profile.gainMul * gainJitter),
   );
 
-  const thumpFreqStart = lerpRange(profile.thumpStart, rng()) * pitchMul;
+  const thumpFreqStart = lerpRange(profile.thumpStart, sample()) * pitchMul;
   const thumpFreqEnd = Math.max(24, thumpFreqStart * profile.thumpEndRatio);
   const filterFreq =
-    lerpRange(profile.filterFreq, rng()) *
+    lerpRange(profile.filterFreq, sample()) *
     (input.crouching ? 0.78 : 0.92 + cadence.normalizedIntensity * 0.24);
-  const accentFreq = lerpRange(profile.accentFreq, rng()) * pitchMul;
+  const accentFreq = lerpRange(profile.accentFreq, sample()) * pitchMul;
 
   return {
     surface: input.surface,
     footSide,
     variantIndex,
-    velocityRatio: Math.max(0, Math.min(1, input.speed / 3.9)),
+    velocityRatio: Math.max(0, Math.min(1, (Number.isFinite(input.speed) && input.speed > 0 ? input.speed : 0) / 3.9)),
     gain,
     thumpFreqStart,
     thumpFreqEnd,
-    thumpDuration: profile.thumpDur * (0.9 + rng() * 0.2),
-    scuffDuration: profile.scuffDur * (0.88 + rng() * 0.24),
+    thumpDuration: profile.thumpDur * (0.9 + sample() * 0.2),
+    scuffDuration: profile.scuffDur * (0.88 + sample() * 0.24),
     filterFreq,
-    filterQ: profile.filterQ * (0.9 + rng() * 0.2),
+    filterQ: profile.filterQ * (0.9 + sample() * 0.2),
     accentFreq,
     accentGain: profile.accentGain * (0.75 + cadence.normalizedIntensity * 0.45),
-    accentDecay: profile.accentDecay * (0.9 + rng() * 0.2),
+    accentDecay: profile.accentDecay * (0.9 + sample() * 0.2),
   };
 }
 
@@ -333,23 +349,43 @@ export function stepFootstepTracker(
   input: FootstepTrackerStepInput,
   rng: () => number = Math.random,
 ): FootstepTrackerStepResult {
-  const safeDt = Math.max(0, Math.min(0.15, input.dt));
-  const nextCooldown = Math.max(0, state.cooldownSec - safeDt);
+  const safeDt = Number.isFinite(input.dt) && input.dt > 0 ? Math.max(0, Math.min(0.15, input.dt)) : 0;
+  // Defensive state normalization: a corrupt accumulator / cooldown must not
+  // leak NaN into the next stride, so treat non-finite carry-over as zero.
+  const safeAccum = Number.isFinite(state.distanceAccum) && state.distanceAccum > 0 ? state.distanceAccum : 0;
+  const safeCooldown = Number.isFinite(state.cooldownSec) && state.cooldownSec > 0 ? state.cooldownSec : 0;
+  const nextCooldown = Math.max(0, safeCooldown - safeDt);
+  const safeDistance = Number.isFinite(input.distanceMoved) && input.distanceMoved > 0 ? input.distanceMoved : 0;
 
-  if (input.speed < MIN_FOOTSTEP_VELOCITY || input.distanceMoved <= 0.001) {
+  const safeSpeed = Number.isFinite(input.speed) && input.speed > 0 ? input.speed : 0;
+  const safeStepIndex =
+    Number.isFinite(state.stepIndex) && Number.isInteger(state.stepIndex) && state.stepIndex >= 0
+      ? state.stepIndex
+      : 0;
+  // Variant index lives in [-1 (no previous), 0..3]; a corrupt carry-over
+  // resets to the no-previous sentinel instead of persisting through strides.
+  const safeLastVariant =
+    Number.isInteger(state.lastVariantIndex) &&
+    state.lastVariantIndex >= -1 &&
+    state.lastVariantIndex <= 3
+      ? state.lastVariantIndex
+      : -1;
+
+  if (safeSpeed < MIN_FOOTSTEP_VELOCITY || safeDistance <= 0.001) {
     // Gently decay partial stride when stopped so next movement starts crisp without stalling
     return {
       nextState: {
         ...state,
-        distanceAccum: Math.max(0, state.distanceAccum - safeDt * 0.8),
+        distanceAccum: Math.max(0, safeAccum - safeDt * 0.8),
         cooldownSec: nextCooldown,
+        lastVariantIndex: safeLastVariant,
       },
       triggered: null,
     };
   }
 
   const cadence = computeFootstepCadence(input.speed, input.crouching, input.sprinting);
-  const nextDist = state.distanceAccum + input.distanceMoved;
+  const nextDist = safeAccum + safeDistance;
 
   if (nextDist >= cadence.strideMeters && nextCooldown <= 0) {
     const params = synthesizeFootstepParams(
@@ -358,8 +394,8 @@ export function stepFootstepTracker(
         surface: input.surface,
         crouching: input.crouching,
         sprinting: input.sprinting,
-        stepIndex: state.stepIndex,
-        lastVariantIndex: state.lastVariantIndex,
+        stepIndex: safeStepIndex,
+        lastVariantIndex: safeLastVariant,
       },
       rng,
     );
@@ -368,7 +404,7 @@ export function stepFootstepTracker(
       nextState: {
         distanceAccum: Math.max(0, nextDist - cadence.strideMeters),
         cooldownSec: cadence.minIntervalSec,
-        stepIndex: state.stepIndex + 1,
+        stepIndex: safeStepIndex + 1,
         lastVariantIndex: params.variantIndex,
       },
       triggered: params,
@@ -380,6 +416,7 @@ export function stepFootstepTracker(
       ...state,
       distanceAccum: nextDist,
       cooldownSec: nextCooldown,
+      lastVariantIndex: safeLastVariant,
     },
     triggered: null,
   };

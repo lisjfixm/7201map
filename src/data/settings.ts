@@ -24,6 +24,9 @@ export interface GameSettings {
 
 export const SETTINGS_KEY = 'lab7201_settings_v1';
 
+/** Default touch handedness used when the stored preference is missing or illegal. */
+export const DEFAULT_TOUCH_HANDEDNESS: TouchHandedness = 'right';
+
 const QUALITY_PRESETS: readonly QualityPreset[] = ['standard', 'high', 'ultra'];
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -47,7 +50,7 @@ export function defaultSettings(): GameSettings {
     mouseSensitivity: 1,
     touchSensitivity: 1,
     headBob: true,
-    touchHandedness: 'right',
+    touchHandedness: DEFAULT_TOUCH_HANDEDNESS,
   };
 }
 
@@ -56,7 +59,10 @@ export function defaultSettings(): GameSettings {
  * for missing/invalid values, numeric clamp, and unknown keys are dropped.
  */
 export function normalizeSettings(raw: unknown): GameSettings {
-  const source = (raw ?? {}) as Record<string, unknown>;
+  const source: Record<string, unknown> =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
   const fallback = defaultSettings();
 
   const quality = QUALITY_PRESETS.includes(source.quality as QualityPreset)
@@ -65,13 +71,13 @@ export function normalizeSettings(raw: unknown): GameSettings {
 
   const bgmVolume = clamp(finiteNumber(source.bgmVolume, fallback.bgmVolume), 0, 1);
   const sfxVolume = clamp(finiteNumber(source.sfxVolume, fallback.sfxVolume), 0, 1);
-  const mouseSensitivity = clamp(finiteNumber(source.mouseSensitivity, 1), 0.2, 2);
-  const touchSensitivity = clamp(finiteNumber(source.touchSensitivity, 1), 0.2, 2);
+  const mouseSensitivity = clamp(finiteNumber(source.mouseSensitivity, fallback.mouseSensitivity), 0.2, 2);
+  const touchSensitivity = clamp(finiteNumber(source.touchSensitivity, fallback.touchSensitivity), 0.2, 2);
 
   const touchHandedness: TouchHandedness =
     source.touchHandedness === 'left' || source.touchHandedness === 'right'
       ? source.touchHandedness
-      : 'right';
+      : DEFAULT_TOUCH_HANDEDNESS;
 
   return {
     quality,

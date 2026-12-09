@@ -285,10 +285,11 @@ export function buildBlueprintZ00(
     ambientIntensity: 0.5,
     pickables,
     animate: (elapsed) => {
+      const t = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
       // Very gentle slow architectural breathing highlight on the vertical axis
-      group.position.y = Math.sin(elapsed * 0.6) * 0.06;
+      group.position.y = Math.sin(t * 0.6) * 0.06;
       // Subtle emissive breathing pulse on each room volume
-      const pulse = 0.16 + Math.sin(elapsed * 1.7) * 0.07;
+      const pulse = 0.16 + Math.sin(t * 1.7) * 0.07;
       for (const mesh of pulseMeshes) {
         const mat = mesh.material as THREE.MeshStandardMaterial;
         mat.emissiveIntensity = pulse;

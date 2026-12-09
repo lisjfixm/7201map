@@ -22,6 +22,10 @@ export interface LabSaveState {
   loopLevel?: number;
   /** Optional saved zone (room) id the player occupied; absent on legacy / fresh saves. */
   zoneId?: string;
+  /** Optional list of inspectable prop ids already examined this save (count only). */
+  inspectedPropIds?: string[];
+  /** Optional list of inspected creature (aberration) ids this save (count only). */
+  inspectedCreatureIds?: string[];
 }
 
 export interface PuzzleInteractionResult {
@@ -61,6 +65,22 @@ export interface MainlineEnhancementState {
 
 export const STORAGE_KEY = 'lab7201_save_v3';
 
+export const LOOP_LEVEL_MIN = 1;
+export const LOOP_LEVEL_MAX = 5;
+
+/**
+ * Coerce a raw loop (週目) level to the valid 1..5 integer range. Non-numbers,
+ * non-integers and NaN fall back to the first loop; out-of-range values clamp
+ * to the nearest bound. Keeps the persisted-save normalizer and the raw engine
+ * entrypoints on the same gate.
+ */
+export function normalizeLoopLevel(level: unknown): number {
+  if (typeof level !== 'number' || !Number.isInteger(level) || Number.isNaN(level)) {
+    return LOOP_LEVEL_MIN;
+  }
+  return Math.min(LOOP_LEVEL_MAX, Math.max(LOOP_LEVEL_MIN, level));
+}
+
 function detectDefaultLang(): GameLang {
   if (typeof navigator === 'undefined' || !navigator.language) return 'cn';
   return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'cn';
@@ -82,13 +102,43 @@ export function createInitialSaveState(): LabSaveState {
  * `LabSaveState`. Unknown keys are dropped; malformed entries are filtered.
  * Used both by the legacy single-slot loader and the multi-slot store.
  */
-export function normalizeSaveState(parsed: unknown): LabSaveState {
-  const source = (parsed ?? {}) as Partial<LabSaveState>;
+/** Plain-string list: drop non-strings, stable dedupe (first occurrence wins). */
+function normalizeStringList(raw: unknown): string[] {
+  const rawEntries = Array.isArray(raw)
+    ? raw.filter((id): id is string => typeof id === 'string')
+    : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of rawEntries) {
+    const id = entry.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
 
-  // C1: validate each solved puzzle against the definition key set.
+/** Coerce an unknown persisted root to a plain record; arrays / scalars → {}. */
+function plainRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export function normalizeSaveState(parsed: unknown): LabSaveState {
+  const source = plainRecord(parsed);
+
+  // C1: validate each solved puzzle against the definition key set, then dedupe
+  // with first occurrence winning (same stable policy as the other persisted
+  // id lists) so a corrupt / hand-edited save cannot inflate the solved count.
   const validPuzzleIds = new Set<PuzzleId>(Object.keys(PUZZLE_DEFINITIONS) as PuzzleId[]);
+  const solvedSeen = new Set<PuzzleId>();
   const puzzlesSolved = Array.isArray(source.puzzlesSolved)
-    ? source.puzzlesSolved.filter((id): id is PuzzleId => validPuzzleIds.has(id))
+    ? source.puzzlesSolved.filter((id): id is PuzzleId => {
+        if (typeof id !== 'string' || !validPuzzleIds.has(id as PuzzleId) || solvedSeen.has(id as PuzzleId)) return false;
+        solvedSeen.add(id as PuzzleId);
+        return true;
+      })
     : [];
 
   // C1: keep only array-valued step progress; drop malformed entries.
@@ -102,12 +152,12 @@ export function normalizeSaveState(parsed: unknown): LabSaveState {
     }
   }
 
-  const filesCollected = Array.isArray(source.filesCollected)
-    ? source.filesCollected.filter((id): id is string => typeof id === 'string')
-    : [];
-  const heardMonologues = Array.isArray(source.heardMonologues)
-    ? source.heardMonologues.filter((id): id is string => typeof id === 'string')
-    : [];
+  // Keep only plain strings, then dedupe by id with first occurrence winning.
+  // Unknown ids are preserved for forward compatibility: this list is never
+  // validated against CLUE_MAP, so legacy saves carrying retired clue codes
+  // stay intact.
+  const filesCollected = normalizeStringList(source.filesCollected);
+  const heardMonologues = normalizeStringList(source.heardMonologues);
 
   const loopLevel =
     typeof source.loopLevel === 'number' &&
@@ -125,15 +175,26 @@ export function normalizeSaveState(parsed: unknown): LabSaveState {
       ? source.zoneId
       : undefined;
 
+  // Inspection ids are a pure count: keep only an array of plain strings,
+  // deduped; anything non-array is dropped rather than restored.
+  const inspectedPropIds = Array.isArray(source.inspectedPropIds)
+    ? normalizeStringList(source.inspectedPropIds)
+    : undefined;
+  const inspectedCreatureIds = Array.isArray(source.inspectedCreatureIds)
+    ? normalizeStringList(source.inspectedCreatureIds)
+    : undefined;
+
   return {
     filesCollected,
     puzzlesSolved,
     puzzleStepProgress,
-    e5BackupCable: Boolean(source.e5BackupCable),
+    e5BackupCable: source.e5BackupCable === true,
     gameLang: source.gameLang === 'en' ? 'en' : 'cn',
     heardMonologues,
     ...(loopLevel !== undefined ? { loopLevel } : {}),
     ...(zoneId !== undefined ? { zoneId } : {}),
+    ...(inspectedPropIds !== undefined ? { inspectedPropIds } : {}),
+    ...(inspectedCreatureIds !== undefined ? { inspectedCreatureIds } : {}),
   };
 }
 
@@ -170,8 +231,9 @@ export function collectClueDocument(state: LabSaveState, clueId: string): Puzzle
     };
   }
 
-  const already = state.filesCollected.includes(clueId);
-  const nextFiles = already ? state.filesCollected : [...state.filesCollected, clueId];
+  const collected = Array.isArray(state.filesCollected) ? state.filesCollected : [];
+  const already = collected.includes(clueId);
+  const nextFiles = already ? collected : [...collected, clueId];
   const nextBackupCable = state.e5BackupCable || clueId === 'DOC-24-CABLE';
 
   return {
@@ -199,7 +261,8 @@ export function chainPrerequisitesMet(state: LabSaveState, puzzleId: PuzzleId): 
   const def = PUZZLE_DEFINITIONS[puzzleId];
   if (!def) return false;
   const required = def.requiresClueIds ?? [];
-  return required.every((id) => state.filesCollected.includes(id));
+  const collected = Array.isArray(state.filesCollected) ? state.filesCollected : [];
+  return required.every((id) => collected.includes(id));
 }
 
 /**
@@ -211,9 +274,22 @@ export function interactWithPuzzleNode(
   state: LabSaveState,
   puzzleId: PuzzleId,
   nodeId: string,
-  loopLevel = 1,
+  loopLevel: number = 1,
 ): PuzzleInteractionResult {
+  const normalizedLoopLevel = normalizeLoopLevel(loopLevel);
   const def = PUZZLE_DEFINITIONS[puzzleId];
+
+  if (!def) {
+    return {
+      nextState: state,
+      outcome: 'error',
+      message: '無效的解謎定義。',
+      soundCue: 'steam',
+      anim: 'spring-back',
+      lampColor: 0xe6352b,
+    };
+  }
+
   const nodeMeta = def.nodes.find((n) => n.nodeId === nodeId);
 
   if (!nodeMeta) {
@@ -227,7 +303,16 @@ export function interactWithPuzzleNode(
     };
   }
 
-  if (state.puzzlesSolved.includes(puzzleId)) {
+  const collected = Array.isArray(state.filesCollected) ? state.filesCollected : [];
+  const solved = Array.isArray(state.puzzlesSolved) ? state.puzzlesSolved : [];
+  // A corrupt in-memory state may carry a nullish / non-object progress record;
+  // treat it as an empty record instead of dereferencing `state.puzzleStepProgress`.
+  const progressRecord =
+    state.puzzleStepProgress && typeof state.puzzleStepProgress === 'object'
+      ? state.puzzleStepProgress
+      : {};
+
+  if (solved.includes(puzzleId)) {
     return {
       nextState: state,
       outcome: 'already_solved',
@@ -240,7 +325,7 @@ export function interactWithPuzzleNode(
 
   // Cross-room clue chain: blocked until prerequisite clues are collected.
   if (!chainPrerequisitesMet(state, puzzleId)) {
-    const missing = (def.requiresClueIds ?? []).filter((id) => !state.filesCollected.includes(id));
+    const missing = (def.requiresClueIds ?? []).filter((id) => !collected.includes(id));
     const titles = missing.map((id) => CLUE_MAP[id]?.title ?? id).join('、');
     return {
       nextState: state,
@@ -252,17 +337,18 @@ export function interactWithPuzzleNode(
     };
   }
 
-  const currentSteps = state.puzzleStepProgress[puzzleId] ?? [];
+  const rawSteps = progressRecord[puzzleId];
+  const currentSteps: string[] = Array.isArray(rawSteps) ? rawSteps : [];
   const nextExpected = def.expectedSequence[currentSteps.length];
 
   // E1 Loop 1–2 allows any unentered segment in any order; Loop 3+ enforces strict dossier order!
   let isMatch = nodeId === nextExpected;
-  if (puzzleId === 'Z07_E1' && loopLevel < 3) {
+  if (puzzleId === 'Z07_E1' && normalizedLoopLevel < 3) {
     isMatch = def.expectedSequence.includes(nodeId) && !currentSteps.includes(nodeId);
   }
 
   if (!isMatch) {
-    const resetProgress = { ...state.puzzleStepProgress, [puzzleId]: [] };
+    const resetProgress = { ...progressRecord, [puzzleId]: [] };
     const errorMsg = getErrorFeedbackMessage(puzzleId, nodeMeta.label);
     return {
       nextState: {
@@ -280,7 +366,7 @@ export function interactWithPuzzleNode(
   const updatedSteps = [...currentSteps, nodeId];
   const isSolved = updatedSteps.length >= def.expectedSequence.length;
 
-  const nextFiles = [...state.filesCollected];
+  const nextFiles = [...collected];
   let unlockedClueId: string | undefined;
   let nextBackupCable = state.e5BackupCable;
 
@@ -304,9 +390,9 @@ export function interactWithPuzzleNode(
   const nextState: LabSaveState = {
     ...state,
     filesCollected: nextFiles,
-    puzzlesSolved: isSolved ? [...state.puzzlesSolved, puzzleId] : state.puzzlesSolved,
+    puzzlesSolved: isSolved ? [...solved, puzzleId] : solved,
     puzzleStepProgress: {
-      ...state.puzzleStepProgress,
+      ...progressRecord,
       [puzzleId]: updatedSteps,
     },
     e5BackupCable: nextBackupCable,
@@ -395,19 +481,22 @@ export function getMainlineEnhancementState(
   state: LabSaveState,
   loopLevel: number,
 ): MainlineEnhancementState {
-  const e1ClueIds = ['DOC-08-NOTE', 'DOC-09-TAPE', 'DOC-23-DOSSIER'];
-  const e1CluesCollected = e1ClueIds.filter((id) => state.filesCollected.includes(id)).length;
-  const e2CorridorBypassed = state.puzzlesSolved.includes('Z24');
-  const e3Enhanced = state.puzzlesSolved.includes('Z26');
-  const e4Enhanced = state.puzzlesSolved.includes('Z27');
-  const e5BackupCableReady = state.e5BackupCable || state.filesCollected.includes('DOC-24-CABLE');
+  const normalizedLoopLevel = normalizeLoopLevel(loopLevel);
+  const e1ClueIds = PUZZLE_DEFINITIONS.Z07_E1.requiresClueIds ?? [];
+  const collected = Array.isArray(state.filesCollected) ? state.filesCollected : [];
+  const solved = Array.isArray(state.puzzlesSolved) ? state.puzzlesSolved : [];
+  const e1CluesCollected = e1ClueIds.filter((id) => collected.includes(id)).length;
+  const e2CorridorBypassed = solved.includes('Z24');
+  const e3Enhanced = solved.includes('Z26');
+  const e4Enhanced = solved.includes('Z27');
+  const e5BackupCableReady = state.e5BackupCable || collected.includes('DOC-24-CABLE');
 
   return {
     e1CluesCollected,
-    e1CluesTotal: 3,
-    e1Solved: state.puzzlesSolved.includes('Z07_E1'),
-    e1OrderLocked: loopLevel >= 3,
-    e1TimeLimitSec: loopLevel >= 4 ? 20 : null,
+    e1CluesTotal: e1ClueIds.length,
+    e1Solved: solved.includes('Z07_E1'),
+    e1OrderLocked: normalizedLoopLevel >= 3,
+    e1TimeLimitSec: normalizedLoopLevel >= 4 ? 20 : null,
     e2CorridorBypassed,
     e3FogDurationSec: e3Enhanced ? 12 : 8,
     e3FogColorHex: e3Enhanced ? 0xbef2eb : 0xc7c29e,
@@ -416,7 +505,7 @@ export function getMainlineEnhancementState(
     e4StaggerToleranceSec: e4Enhanced ? 4.0 : 3.5,
     e4Enhanced,
     e5BackupCableReady,
-    z22DoorUnlocked: state.puzzlesSolved.includes('Z22'),
-    z29TrueDoorUnlocked: state.puzzlesSolved.includes('Z29'),
+    z22DoorUnlocked: solved.includes('Z22'),
+    z29TrueDoorUnlocked: solved.includes('Z29'),
   };
 }

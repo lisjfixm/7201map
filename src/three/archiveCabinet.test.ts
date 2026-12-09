@@ -109,6 +109,44 @@ test('createArchiveCabinet builds two distinct models (closed & open) with all 1
   );
 });
 
+test('drawer faceplates skip their own shadow pass while the carcass still casts', () => {
+  const mats = makeMockMaterialLibrary();
+  const cab = createArchiveCabinet(mats, { seed: 7 });
+  const closedModel = cab.userData.cabinetClosedModel as THREE.Group;
+  const openModel = cab.userData.cabinetOpenModel as THREE.Group;
+
+  let faceplateCount = 0;
+  let faceplateShadowViolation = false;
+  let carcassCasts = false;
+
+  closedModel.traverse((child) => {
+    if (child.name === 'DrawerFaceplate') {
+      faceplateCount += 1;
+      if (child.castShadow) faceplateShadowViolation = true;
+      assert.equal(child.receiveShadow, true, 'panel still receives contact light');
+      assert.equal(child.userData.noShadowCast, true, 'panel opts out of shadow cast');
+    }
+  });
+  openModel.traverse((child) => {
+    if (child.name === 'DrawerFaceplate') {
+      faceplateCount += 1;
+      if (child.castShadow) faceplateShadowViolation = true;
+      assert.equal(child.receiveShadow, true, 'panel still receives contact light');
+      assert.equal(child.userData.noShadowCast, true, 'panel opts out of shadow cast');
+    }
+  });
+
+  closedModel.traverse((child) => {
+    if (child instanceof THREE.Mesh && child.geometry.parameters?.width > 1) {
+      carcassCasts = child.castShadow;
+    }
+  });
+
+  assert.equal(faceplateCount, 30, '15 closed + 15 open faceplates are tagged');
+  assert.equal(faceplateShadowViolation, false, 'no drawer panel may enter the shadow pass');
+  assert.equal(carcassCasts, true, 'the cabinet body keeps its silhouette shadow');
+});
+
 test('computeCabinetColliders rotates accurately and expands along facing axis when opened', () => {
   const mats = makeMockMaterialLibrary();
 

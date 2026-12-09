@@ -4,23 +4,47 @@ import {
   addContactShadow,
   addInstancedZoneClutter,
   buildRoomShell,
+  createAmberReagentRow,
+  createBoiler,
+  createCableBundle,
+  createCableTray,
   createConsoleDesk,
+  createCrateStack,
   createDoorAssembly,
   createFireExtinguisher,
   createFloatingDust,
   createFloorMouth,
+  createGlasswareRack,
   createInsulatedPipe,
+  createJunctionBox,
+  createOilDrum,
+  createPressureGauge,
   createReagentShelf,
   createSensorySculpture,
+  createSpecimenJar,
+  createStainlessBench,
   createT8Fixture,
+  createValveHandwheel,
+  createWallShelf,
+  createWasteBin,
 } from '../props';
 import type { BuiltZoneResult } from './types';
+import { createCreature } from '../creatures';
+import {
+  createDripStreak,
+  createDustCloth,
+  createGlasswareCluster,
+  createPaperStack,
+  createReflectivePuddle,
+  createWallCrack,
+} from '../detailDressing';
+import { getQualityProfile, scaleInstancedClutterCount, type QualityPreset } from '../qualityConfig';
 
-/** Z14: B3→B4 Double Airlock Transition Chamber (3.0 x 2.4 x 2.8m) */
-export function buildZ14(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z14: B3→B4 Double Airlock Transition Chamber (2.7 x 3.3 x 2.8m) */
+export function buildZ14(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
-  const w = 2.4;
-  const d = 3.0;
+  const w = 2.7;
+  const d = 3.3;
   const h = 2.8;
 
   group.add(
@@ -67,6 +91,39 @@ export function buildZ14(mats: LabMaterialLibrary): BuiltZoneResult {
   ext.position.set(-w / 2 + 0.22, 0, 0.65);
   group.add(suit, ext);
 
+  // R12 wall-mounted pressure gauge (west) and valve handwheel (east) seated on
+  // the airlock shell, clear of the ring nozzles, protective suit and extinguisher.
+  const airlockGauge = createPressureGauge(mats);
+  airlockGauge.position.set(-w / 2 + 0.07, 1.55, -0.25);
+  airlockGauge.rotation.y = Math.PI / 2;
+  group.add(airlockGauge);
+
+  const airlockWheel = createValveHandwheel(mats);
+  airlockWheel.position.set(w / 2 - 0.09, 1.35, 0.85);
+  airlockWheel.rotation.y = -Math.PI / 2;
+  group.add(airlockWheel);
+
+  // R15 fixed-scale fill: one junction box on each side wall beside the twin
+  // doors, plus a short overhead cable run. The two airlock door leaves, ring
+  // nozzles, protective suit, extinguisher and ground-hugging mist keep their
+  // existing paths untouched.
+  const z14JunctionWest = createJunctionBox(mats, 1411);
+  z14JunctionWest.name = 'z14_junction_box_01';
+  z14JunctionWest.rotation.y = Math.PI / 2;
+  z14JunctionWest.position.set(-w / 2 + 0.07, 1.15, 1.15);
+  group.add(z14JunctionWest);
+
+  const z14JunctionEast = createJunctionBox(mats, 1412);
+  z14JunctionEast.name = 'z14_junction_box_02';
+  z14JunctionEast.rotation.y = -Math.PI / 2;
+  z14JunctionEast.position.set(w / 2 - 0.07, 1.7, -0.9);
+  group.add(z14JunctionEast);
+
+  const z14Bundle = createCableBundle(mats, 1.6);
+  z14Bundle.name = 'z14_cable_bundle_01';
+  z14Bundle.position.set(0, h - 0.2, 0);
+  group.add(z14Bundle);
+
   // Overhead cool explosion-proof lamp
   const lamp = new THREE.Mesh(
     new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10),
@@ -106,7 +163,11 @@ export function buildZ14(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z15: B4 Reagent Store Main Hall (18 x 12 x 5.0m) — Nose Level: 6 shelf rows & 3 odour-masking mist zones */
-export function buildZ15(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ15(
+  mats: LabMaterialLibrary,
+  quality: QualityPreset = 'high',
+  reducedMotion?: boolean,
+): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 18.0;
   const d = 12.0;
@@ -169,6 +230,17 @@ export function buildZ15(mats: LabMaterialLibrary): BuiltZoneResult {
   tipped.position.set(-0.9, 0.18, 0.65);
   group.add(tipped);
 
+  // R12 shared lab furniture: two-tier glassware rack against the west side and
+  // an amber reagent row along the south wall, clear of shelves, mist machines,
+  // the two sliding doors and the qixun standing position.
+  const z15Rack = createGlasswareRack(mats, 21);
+  z15Rack.position.set(-3.8, 0, d / 2 - 0.35);
+  group.add(z15Rack);
+
+  const z15Row = createAmberReagentRow(mats, 23);
+  z15Row.position.set(1.7, 0, d / 2 - 0.32);
+  group.add(z15Row);
+
   // East wall: 2 stainless sliding doors (to Z16 prep room & Z17 cold store)
   const slidePrep = createDoorAssembly(mats, { style: 'sliding', width: 1.4, height: 2.2, slitColor: 0x8ce0c4 });
   slidePrep.rotation.y = -Math.PI / 2;
@@ -194,11 +266,34 @@ export function buildZ15(mats: LabMaterialLibrary): BuiltZoneResult {
   }
 
   addInstancedZoneClutter(group, mats, { minX: -8.0, maxX: 8.0, minZ: -5.2, maxZ: 5.2 }, 1515, {
-    papers: 32,
-    rubble: 64,
-    scuffs: 42,
+    papers: scaleInstancedClutterCount(32, quality),
+    rubble: scaleInstancedClutterCount(64, quality),
+    scuffs: scaleInstancedClutterCount(42, quality),
     tint: 0x7b948b,
   });
+
+  // Z15 aberrant: Qixun (nose) huddles in the west rear shelf gap, clear of both sliding doors.
+  const qixun = createCreature('qixun', mats, { quality, reducedMotion });
+  qixun.group.position.set(-7.4, 0, -4.7);
+  qixun.group.rotation.y = Math.PI / 2 - 0.25;
+  group.add(qixun.group);
+
+  // Sparse cheap dressing, tier-gated by quality: kept to the west wall / SE
+  // corner, clear of the shelf rows, mist machines, sliding doors and qixun.
+  const z15Tier = getQualityProfile(quality).detailTier;
+  const z15Glass = createGlasswareCluster(mats, 1531);
+  z15Glass.position.set(-7.6, 0, -1.6);
+  group.add(z15Glass);
+  if (z15Tier >= 2) {
+    const z15Papers = createPaperStack(mats, 1532);
+    z15Papers.position.set(6.8, 0, 4.2);
+    group.add(z15Papers);
+  }
+  if (z15Tier >= 3) {
+    const z15Streak = createDripStreak(mats, 1533);
+    z15Streak.position.set(6.5, 1.5, -d / 2 + 0.012);
+    group.add(z15Streak);
+  }
 
   const l1 = new THREE.PointLight(0xd4ede8, 6.8, 16, 1.45);
   l1.position.set(-3.0, 4.4, 0);
@@ -214,23 +309,27 @@ export function buildZ15(mats: LabMaterialLibrary): BuiltZoneResult {
     group,
     backgroundColor: 0x0b100f,
     fogColor: 0x121a18,
-    baseFogDensity: 0.058,
+    baseFogDensity: 0.050,
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.36,
     pickables: [],
-    animate: (elapsed) => {
+    creatureTargets: [
+      { id: 'creature-qixun', zoneId: 'Z15', label: '鼻祁薰', group: qixun.group },
+    ],
+    animate: (elapsed, delta) => {
       mistClusters.forEach((c, i) => {
         c.position.x = Math.sin(elapsed * 0.55 + i * 2) * 0.18;
       });
       const on = Math.sin(elapsed * 17) * Math.sin(elapsed * 5.2) > -0.45;
       l2.intensity = on ? 5.4 : 1.1;
       if (flickMat) flickMat.emissiveIntensity = on ? 2.1 : 0.25;
+      qixun.tick(elapsed, delta);
     },
   };
 }
 
 /** Z16: B4 Compounding Room (7 x 5 x 2.9m) — Fume hood, stainless bench, wiped whiteboard, 4500K greenish light */
-export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ16(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 7.0;
   const d = 5.0;
@@ -252,6 +351,8 @@ export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // North wall: Fume hood with half-open glass sash & distillation glassware inside
   const hood = new THREE.Group();
+  hood.userData.isSolidObstacle = true;
+  hood.userData.colliderHalfSize = [1.1, 0.46];
   hood.position.set(0.2, 0, -d / 2 + 0.48);
   const baseCab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.88, 0.88), mats.darkMetal);
   baseCab.position.y = 0.44;
@@ -277,6 +378,8 @@ export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // East wall: Stainless bench with centrifuge, balance, burette stand & reagent row
   const bench = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.84, 3.8), mats.oldMirror);
+  bench.userData.isSolidObstacle = true;
+  bench.userData.colliderHalfSize = [0.44, 1.95];
   bench.position.set(w / 2 - 0.45, 0.42, 0.1);
   bench.castShadow = true;
   const centrifuge = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.26, 12), mats.fabricPale);
@@ -292,6 +395,39 @@ export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
     b.position.set(w / 2 - 0.32, 0.94, 0.75 + i * 0.18);
     group.add(b);
   }
+
+  // R12 shared pieces: glassware rack in the free NW corner (clear of the west
+  // sliding door) and an amber reagent row rested on the existing stainless bench.
+  const z16Rack = createGlasswareRack(mats, 27);
+  z16Rack.position.set(-2.7, 0, -1.4);
+  z16Rack.rotation.y = Math.PI / 2;
+  group.add(z16Rack);
+
+  const z16Row = createAmberReagentRow(mats, 29);
+  z16Row.position.set(w / 2 - 0.45, 0.84, 0.1);
+  z16Row.rotation.y = Math.PI / 2;
+  group.add(z16Row);
+
+  // R15 fixed-scale fill: a west-wall shelf between the apron and the sliding
+  // door, a scrap bin in the free SW corner and an overhead cable run over the
+  // east bench. The fume hood, bench instruments, glassware rack, whiteboard and
+  // sink keep their existing positions.
+  const z16Shelf = createWallShelf(mats, 1621, 1.0);
+  z16Shelf.name = 'z16_wall_shelf_01';
+  z16Shelf.rotation.y = Math.PI / 2;
+  z16Shelf.position.set(-w / 2 + 0.03, 1.85, -0.9);
+  group.add(z16Shelf);
+
+  const z16Bin = createWasteBin(mats, 1622);
+  z16Bin.name = 'z16_waste_bin_01';
+  z16Bin.position.set(-3.0, 0, 1.9);
+  group.add(z16Bin);
+
+  const z16Bundle = createCableBundle(mats, 2.6);
+  z16Bundle.name = 'z16_cable_bundle_01';
+  z16Bundle.rotation.y = Math.PI / 2;
+  z16Bundle.position.set(w / 2 - 0.2, h - 0.22, 0.1);
+  group.add(z16Bundle);
 
   // South wall: Half-wiped whiteboard with faint illegible marks + SW sink
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.1, 0.05), mats.darkMetal);
@@ -318,9 +454,9 @@ export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(spillRing);
 
   addInstancedZoneClutter(group, mats, { minX: -2.8, maxX: 2.4, minZ: -1.8, maxZ: 1.8 }, 1616, {
-    papers: 36,
-    rubble: 40,
-    scuffs: 26,
+    papers: scaleInstancedClutterCount(36, quality),
+    rubble: scaleInstancedClutterCount(40, quality),
+    scuffs: scaleInstancedClutterCount(26, quality),
   });
 
   // Cool greenish 4500K fume hood light + bench lamp
@@ -345,7 +481,7 @@ export function buildZ16(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z17: B4 Cold Store & Fog Room (6 x 6 x 3.0m) — Frosted stainless, icicles, cold blue LED, rear hydraulic lift */
-export function buildZ17(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ17(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 6.0;
   const d = 6.0;
@@ -388,17 +524,65 @@ export function buildZ17(mats: LabMaterialLibrary): BuiltZoneResult {
   }
   group.add(lift);
 
-  // Reagent drums & sample crates along side walls
+  // Reagent drums along the west wall (R13 shared oil-drum primitive: shell, lids,
+  // hoop bands, bung and faded label; original west-wall spacing kept).
   for (let i = 0; i < 4; i++) {
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.65, 10), mats.amberPlastic);
-    drum.position.set(-2.35, 0.325, -1.8 + i * 1.15);
+    const drum = createOilDrum(mats, 1710 + i);
+    drum.name = `z17_oil_drum_${i + 1}`;
+    drum.position.set(-2.35, 0, -1.8 + i * 1.15);
     group.add(drum);
   }
+  // Sample crates along the east wall (R13 shared crate stack: seam strips, corner
+  // bolts and tape strip; one crate per original crate position).
   for (let i = 0; i < 3; i++) {
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.52, 0.58), mats.darkMetal);
-    crate.position.set(2.3, 0.26, -1.2 + i * 1.15);
+    const crate = createCrateStack(mats, 1720 + i, 1);
+    crate.name = `z17_crate_stack_${i + 1}`;
+    crate.position.set(2.3, 0, -1.2 + i * 1.15);
     group.add(crate);
   }
+
+  // R13 cold-store bench on the blank SE wall segment, clear of the rear lift
+  // chain envelope and the south grille door; two frozen-specimen jars on top.
+  const coldBench = createStainlessBench(mats);
+  coldBench.name = 'z17_cold_bench_01';
+  coldBench.position.set(1.9, 0, d / 2 - 0.38);
+  coldBench.rotation.y = Math.PI;
+  group.add(coldBench);
+  const z17JarA = createSpecimenJar(mats, 1731);
+  z17JarA.name = 'z17_specimen_jar_1';
+  z17JarA.position.set(1.55, 0.88, d / 2 - 0.38);
+  group.add(z17JarA);
+  const z17JarB = createSpecimenJar(mats, 1732);
+  z17JarB.name = 'z17_specimen_jar_2';
+  z17JarB.position.set(2.3, 0.88, d / 2 - 0.38);
+  group.add(z17JarB);
+
+  // R15 fixed-scale fill: one extra case stack in the free NE corner, a rear
+  // overhead cable run, a west-wall junction box and an east-wall lagged
+  // condensing pipe. The lift deck and chains, drums, crates, cold bench,
+  // hanging icicles, cold mist and blue LED strip are kept clear.
+  const z17CaseStack = createCrateStack(mats, 1741, 2);
+  z17CaseStack.name = 'z17_crate_stack_01';
+  z17CaseStack.position.set(2.3, 0, -2.3);
+  group.add(z17CaseStack);
+
+  const z17Bundle = createCableBundle(mats, 2.4);
+  z17Bundle.name = 'z17_cable_bundle_01';
+  z17Bundle.position.set(0, h - 0.18, -2.3);
+  group.add(z17Bundle);
+
+  const z17Junction = createJunctionBox(mats, 1742);
+  z17Junction.name = 'z17_junction_box_01';
+  z17Junction.rotation.y = Math.PI / 2;
+  z17Junction.position.set(-w / 2 + 0.07, 1.6, 2.4);
+  group.add(z17Junction);
+
+  const z17Pipe = createInsulatedPipe(mats, 3.0, false);
+  z17Pipe.name = 'z17_insulated_pipe_01';
+  z17Pipe.userData.mountOrigin = 'wall-run';
+  z17Pipe.rotation.y = Math.PI / 2;
+  z17Pipe.position.set(w / 2 - 0.12, 2.35, 0);
+  group.add(z17Pipe);
 
   // Hanging icicles along ceiling edge
   const iceMat = new THREE.MeshStandardMaterial({
@@ -455,7 +639,11 @@ export function buildZ17(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z18: B5 Core Chamber (20 x 18 x 6.0m) — Mouth Level: 6m central mouth, 3 wrecked consoles, bio-walls, east hydraulic gate */
-export function buildZ18(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ18(
+  mats: LabMaterialLibrary,
+  quality: QualityPreset = 'high',
+  reducedMotion?: boolean,
+): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 20.0;
   const d = 18.0;
@@ -492,8 +680,20 @@ export function buildZ18(mats: LabMaterialLibrary): BuiltZoneResult {
     group.add(c);
   });
 
+  // R12 core-chamber equipment: riveted boiler and stainless bench in the free
+  // NE quadrant, outside the 4.8 m mouth rim and clear of the wrecked consoles.
+  const coreBoiler = createBoiler(mats);
+  coreBoiler.position.set(6.4, 0, -5.6);
+  group.add(coreBoiler);
+
+  const coreBench = createStainlessBench(mats);
+  coreBench.position.set(3.4, 0, -6.7);
+  group.add(coreBench);
+
   // East wall: Heavy hydraulic gate with glowing green progress strip & yellow-black hazard frame
   const gateGroup = new THREE.Group();
+  gateGroup.userData.isSolidObstacle = true;
+  gateGroup.userData.colliderHalfSize = [1.6, 0.16];
   gateGroup.position.set(w / 2 - 0.14, 0, 0);
   gateGroup.rotation.y = -Math.PI / 2;
   const gateLeaf = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 0.24), mats.steelBlast);
@@ -529,11 +729,35 @@ export function buildZ18(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(stretcher);
 
   addInstancedZoneClutter(group, mats, { minX: -9.0, maxX: 8.8, minZ: -8.0, maxZ: 8.0 }, 1818, {
-    papers: 24,
-    rubble: 82,
-    scuffs: 44,
+    papers: scaleInstancedClutterCount(24, quality),
+    rubble: scaleInstancedClutterCount(82, quality),
+    scuffs: scaleInstancedClutterCount(44, quality),
     tint: 0x999288,
   });
+
+  // Z18 aberrant: Luoyu (mouth) holds the southwest wall shadow, clear of the central floor mouth and stretcher.
+  const luoyu = createCreature('luoyu', mats, { quality, reducedMotion });
+  luoyu.group.position.set(-8.4, 0, -6.6);
+  luoyu.group.rotation.y = Math.PI / 2 + 0.3;
+  group.add(luoyu.group);
+
+  // Sparse cheap dressing, tier-gated by quality: kept along the west wall /
+  // south & east corners, off the central mouth, consoles, stretcher and luoyu.
+  const z18Tier = getQualityProfile(quality).detailTier;
+  const z18Crack = createWallCrack(mats, 1831);
+  z18Crack.position.set(-w / 2 + 0.012, 0.42, -3.2);
+  z18Crack.rotation.y = Math.PI / 2;
+  group.add(z18Crack);
+  if (z18Tier >= 2) {
+    const z18Cloth = createDustCloth(mats, 1832);
+    z18Cloth.position.set(-4.5, 0, 7.2);
+    group.add(z18Cloth);
+  }
+  if (z18Tier >= 3) {
+    const z18Puddle = createReflectivePuddle(mats, 0.42, 0.34, 1833);
+    z18Puddle.position.set(7.0, 0, 6.5);
+    group.add(z18Puddle);
+  }
 
   // Dim red uplight from floor center (#ff3b30) + murky green fill (#3a6b5f) at east gate
   const redUp = new THREE.PointLight(0xff3b30, 8.2, 22, 1.35);
@@ -548,21 +772,25 @@ export function buildZ18(mats: LabMaterialLibrary): BuiltZoneResult {
     group,
     backgroundColor: 0x0c0607,
     fogColor: 0x160a0b,
-    baseFogDensity: 0.056,
+    baseFogDensity: 0.050,
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.32,
     pickables: [],
-    animate: (elapsed) => {
+    creatureTargets: [
+      { id: 'creature-luoyu', zoneId: 'Z18', label: '口駱飫', group: luoyu.group },
+    ],
+    animate: (elapsed, delta) => {
       // Subtle breathing heave on the 6m floor mouth
       const breath = 1 + Math.sin(elapsed * 1.4) * 0.035;
       jawRing.scale.set(breath, 1 + Math.sin(elapsed * 1.4) * 0.12, breath);
       redUp.intensity = 7.8 + Math.sin(elapsed * 1.4) * 1.1;
+      luoyu.tick(elapsed, delta);
     },
   };
 }
 
 /** Z19: Final Chase Corridor (60 x 3.2 x 3.6m) — Alternating concrete & cracked mirrors, red chase lights, burst steam, terminal */
-export function buildZ19(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ19(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const len = 60.0;
   const w = 3.2;
@@ -616,6 +844,30 @@ export function buildZ19(mats: LabMaterialLibrary): BuiltZoneResult {
     group.add(cab);
   });
 
+  // R13 sparse wall-foot crate stacks, kept off the center chase line; overhead
+  // cable trays follow the corridor axis between the red chase strips.
+  const chaseCrates: [number, number][] = [
+    [-14.0, -1.15],
+    [10.0, 1.15],
+  ];
+  chaseCrates.forEach(([cx, cz], i) => {
+    const stack = createCrateStack(mats, 1931 + i, 1);
+    stack.name = `z19_crate_stack_${i + 1}`;
+    stack.position.set(cx, 0, cz);
+    group.add(stack);
+  });
+  const chaseTrays: [number, number][] = [
+    [-10.0, -1.15],
+    [8.0, 1.15],
+    [20.0, -1.15],
+  ];
+  chaseTrays.forEach(([tx, tz], i) => {
+    const tray = createCableTray(mats, 4.0);
+    tray.name = `z19_cable_tray_${i + 1}`;
+    tray.position.set(tx, h - 0.25, tz);
+    group.add(tray);
+  });
+
   // Burst steam pipe mist bursts
   const steam = createFloatingDust(mats, { minX: -24, maxX: 24, minY: 0.15, maxY: 1.65, minZ: -1.4, maxZ: 1.4 }, 140, 1919, {
     isMist: true,
@@ -639,9 +891,9 @@ export function buildZ19(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(terminal, archGlow);
 
   addInstancedZoneClutter(group, mats, { minX: -28, maxX: 26, minZ: -1.35, maxZ: 1.35 }, 1920, {
-    papers: 32,
-    rubble: 96,
-    scuffs: 44,
+    papers: scaleInstancedClutterCount(32, quality),
+    rubble: scaleInstancedClutterCount(96, quality),
+    scuffs: scaleInstancedClutterCount(44, quality),
   });
 
   // Red emergency sequence lights + far white arch light
@@ -678,7 +930,7 @@ export function buildZ19(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z20: Octagonal Final Room (10 x 10 x 4.5m) — Carved walls, central white stone slab & folded white dress, 2m white cone */
-export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ20(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const radius = 5.1;
   const h = 4.5;
@@ -736,6 +988,8 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Central white stone slab with thin mat & neatly folded white dress implying crossed hands
   const slab = new THREE.Group();
+  slab.userData.isSolidObstacle = true;
+  slab.userData.colliderHalfSize = [0.58, 1.1];
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 2.15), mats.fabricPale);
   plinth.position.y = 0.36;
   plinth.castShadow = true;
@@ -760,6 +1014,8 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Small side table with open blank note, dying candle & water glass
   const table = new THREE.Group();
+  table.userData.isSolidObstacle = true;
+  table.userData.colliderHalfSize = [0.3, 0.3];
   table.position.set(1.05, 0, -0.2);
   const tTop = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 0.55), mats.woodWorn);
   tTop.position.y = 0.64;
@@ -799,13 +1055,29 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(cone, lampRing);
 
   addInstancedZoneClutter(group, mats, { minX: -3.6, maxX: 3.6, minZ: -3.6, maxZ: 3.6 }, 2020, {
-    papers: 26,
-    rubble: 22,
-    scuffs: 18,
+    papers: scaleInstancedClutterCount(26, quality),
+    rubble: scaleInstancedClutterCount(22, quality),
+    scuffs: scaleInstancedClutterCount(18, quality),
   });
 
   const dust = createFloatingDust(mats, { minX: -1.4, maxX: 1.4, minY: 0.5, maxY: 4.1, minZ: -1.4, maxZ: 1.4 }, 90, 2021);
   group.add(dust);
+
+  // R15 fixed-scale fill: wall-base atmosphere only — a loose paper stack against
+  // the south-west wall foot and a low plaster crack on the south carved wall.
+  // The stone slab, thin mat, folded dress, side table, candle and light cone are
+  // untouched; no new hero piece is added.
+  const z20Papers = createPaperStack(mats, 2041);
+  z20Papers.name = 'z20_paper_stack_01';
+  z20Papers.position.set(-2.6, 0, 2.2);
+  group.add(z20Papers);
+
+  const z20Crack = createWallCrack(mats, 2042);
+  z20Crack.name = 'z20_wall_crack_01';
+  z20Crack.userData.mountOrigin = 'wall-face';
+  z20Crack.rotation.y = Math.PI;
+  z20Crack.position.set(-1.6, 0.7, radius * Math.cos(Math.PI / 8) - 0.012);
+  group.add(z20Crack);
 
   // Single overhead white spotlight + faint candle flicker
   const topSpot = new THREE.SpotLight(0xf6f6f0, 15.0, 9.5, Math.PI / 6.2, 0.42, 1.35);
@@ -833,8 +1105,8 @@ export function buildZ20(mats: LabMaterialLibrary): BuiltZoneResult {
   };
 }
 
-/** Z21: Corridor of Mirrors — Loop 5 (3.0 x 28 x 3.2m) — Endless mirror frames, faceless silhouettes, 4 sensory sculptures, choice double door */
-export function buildZ21(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z21: Corridor of Mirrors — Loop 5 (3.2 x 28 x 3.2m) — Endless mirror frames, faceless silhouettes, 4 sensory sculptures, choice double door */
+export function buildZ21(mats: LabMaterialLibrary, _quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 3.2;
   const len = 28.0;
@@ -939,6 +1211,16 @@ export function buildZ21(mats: LabMaterialLibrary): BuiltZoneResult {
   earplug.position.set(-1.15, 0.015, 4.5);
   earplug.rotation.z = Math.PI / 2;
   group.add(earplug);
+
+  // R15 fixed-scale fill: a single overhead cable run on the corridor axis only.
+  // No floor-standing piece is added that would break the endless mirror
+  // reflection; mirror frames, silhouettes, sculptures and the choice door keep
+  // their existing setup.
+  const z21Bundle = createCableBundle(mats, 6.0);
+  z21Bundle.name = 'z21_cable_bundle_01';
+  z21Bundle.rotation.y = Math.PI / 2;
+  z21Bundle.position.set(0, h - 0.18, 0);
+  group.add(z21Bundle);
 
   // Subtle gold spotlight on the 4 sensory sculptures & choice double door
   const endSpot = new THREE.PointLight(0xd9c28f, 4.2, 10, 1.5);

@@ -4,7 +4,7 @@
 - 審計日期：2026-11-30
 - 審計範圍：`src/three/` 下列檔案（`src/three/builders/` 全部）
 - 審計方式：靜態閱讀原始碼＋交叉比對；**未執行** `tsc` / test / `vite build`，**未修改任何原始碼**
-- 既有基線（未重跑，僅引用背景）：`npx tsc --noEmit` 通過；`npx tsx --test "src/**/*.test.ts"` 53 項全綠；`VITE_BASE=/7201map/ npx vite build` 成功。
+- 既有基線（未重跑，僅引用背景）：`npx tsc --noEmit` 通過；`npx tsx --test "src/**/*.test.ts"` 53 項全綠（審計當時數；vdb 0.15 基線已增至 217 項，vdb 0.16 整合時以 `npx tsx --test "src/**/*.test.ts"` 實跑數為準）；`VITE_BASE=/7201map/ npx vite build` 成功。
 
 ## 0. 審計檔案清單
 
@@ -64,7 +64,7 @@
 | F-19 | P3 | 打磨 | soundEffects.ts:135-145 | 每個腳步 cue 重新合成 noise buffer，可共用快取 | 授權內 |
 | F-20 | P3 | 體驗優化 | SceneEngine.ts:2145-2148 | `captureSnapshot` 未設 `preserveDrawingBuffer`，部分瀏覽器截圖可能空白 | 授權內 |
 | F-21 | P3 | 打磨 | SceneEngine.ts:2246-2261 | afterDraw fenceSync 假設 WebGL2，WebGL1 下 `fenceSync` 未定義 | 授權內 |
-| F-22 | P3 | 打磨 | SceneEngine.ts:274 | `WAKE_DURATION=6.0` 與背景鎖定 5.0 常數不一致（文件/常數對齊） | 授權內 |
+| F-22 | P3 | 打磨 | SceneEngine.ts:323 | `WAKE_DURATION=6.0` 以程式現況為準，文件已對齊（無待確認不一致） | 授權內 |
 | F-23 | P3 | 體驗優化 | portalConnector.ts:438-458 | 顯式 occluder 距離 3.5m 內可被多門共用，開其一全隱 | 授權內 |
 | F-24 | P3 | bug 修復 | SceneEngine.ts:468-475 | `handleKeyDown` 忽略 input/textarea，`handleKeyUp` 未對稱忽略 | 授權內 |
 | F-25 | P3 | 體驗優化 | SceneEngine.ts:2385-2409 | studio 自由漫游相機無碰撞/邊界約束，可穿出房間（設計自由視角，僅記錄） | 授權內（可選加邊界） |
@@ -454,13 +454,13 @@ el.addEventListener('ended', () => {
 
 ---
 
-### F-22〔P3 / 打磨 / 授權內〕WAKE_DURATION 常數與背景鎖定不一致
+### F-22〔P3 / 打磨 / 已對齊〕WAKE_DURATION 常數以程式現況為準
 
-**位置**：`SceneEngine.ts:274`
+**位置**：`SceneEngine.ts:323`
 
-**問題**：程式內 `WAKE_DURATION = 6.0`；背景鎖定記錄為 5.0。未查證孰新孰舊，僅標記文件/常數對齊，不擅自改值。
+**問題**：先前文件記錄背景鎖定常數為 5.0，與程式 `WAKE_DURATION = 6.0` 不一致；經核對，以程式現況 `WAKE_DURATION = 6.0` 為準，文件已對齊，不存在待設計確認的數值分歧。程式常數維持 6.0 不變。
 
-**建議修法**：與設計確認後統一常數與文件。
+**建議修法**：無需改值；後續若調整起床淡入時長，同步更新本文件記錄。
 
 **分類**：打磨。
 

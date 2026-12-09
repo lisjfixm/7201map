@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { filterDialogFocusables, resolveDialogTabTarget } from './dialogFocus';
 
 interface DialogFocusOptions {
   open: boolean;
@@ -13,7 +14,10 @@ const FOCUSABLE_SELECTOR =
  * - moves focus into the dialog on open, restores it to the trigger on close
  * - keeps Tab cycling inside the dialog (no escape to the background control bar)
  * - provides an Esc fallback that calls onClose
- * Full focus trap / aria-roles are intentionally kept minimal per scope.
+ *
+ * The Tab-cycle boundary decision lives in the three-free `dialogFocus` module;
+ * this hook only collects candidates and applies the resulting focus. Full
+ * focus trap / aria-roles are intentionally kept minimal per scope.
  */
 export function useDialogFocus<T extends HTMLElement = HTMLDivElement>({ open, onClose }: DialogFocusOptions) {
   const rootRef = useRef<T | null>(null);
@@ -29,8 +33,8 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>({ open, o
     const root = rootRef.current;
 
     const getFocusables = () =>
-      Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []).filter(
-        (el) => !el.hasAttribute('disabled') && el.offsetParent !== null,
+      filterDialogFocusables(
+        Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? []),
       );
 
     const focusables = getFocusables();
@@ -39,20 +43,19 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>({ open, o
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onCloseRef.current();
+        onCloseRef.current?.();
         return;
       }
       if (e.key !== 'Tab' || !root) return;
       const items = getFocusables();
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      const target = resolveDialogTabTarget(
+        items,
+        document.activeElement as HTMLElement | null,
+        e.shiftKey,
+      );
+      if (target) {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+        target.focus();
       }
     };
 

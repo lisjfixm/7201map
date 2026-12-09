@@ -16,12 +16,22 @@ import { registerArchiveCabinets } from './archiveCabinets';
 import { registerCassettePlayers } from './cassettePlayers';
 import type { QualityPreset } from './qualityConfig';
 
-const BUILDERS: Record<ZoneId, (mats: LabMaterialLibrary) => BuiltZoneResult> = {
-  Z00: buildBlueprintZ00,
+/**
+ * Registry slot for zone builders. The slot signature lists the two optional
+ * parameters explicitly: `quality` (QualityPreset) for the fixed-scale and
+ * model / horror builders, and `reducedMotion` only for Z07/Z11/Z15/Z18.
+ * Z03/Z04 and the blueprint Z00 builder take a scale preset instead and are
+ * called by name directly, so they do not go through this record slot.
+ */
+type ZoneBuilder = (mats: LabMaterialLibrary, quality?: QualityPreset, reducedMotion?: boolean) => BuiltZoneResult;
+
+/** Zone ids routed through the BUILDERS slot; the direct-call scale-preset
+ * builders (Z00 blueprint, Z03, Z04) are excluded from this record. */
+type SlotZoneId = Exclude<ZoneId, 'Z00' | 'Z03' | 'Z04'>;
+
+const BUILDERS: Record<SlotZoneId, ZoneBuilder> = {
   Z01: buildZ01,
   Z02: buildZ02,
-  Z03: buildZ03,
-  Z04: buildZ04,
   Z05: buildZ05,
   Z06: buildZ06,
   Z07: buildZ07,
@@ -56,24 +66,47 @@ const BUILDERS: Record<ZoneId, (mats: LabMaterialLibrary) => BuiltZoneResult> = 
   Z43: buildZ43,
 };
 
+/**
+ * Zone ids routed through the BUILDERS slot, exposed read-only so registry
+ * coverage can be asserted without constructing any zone mesh.
+ */
+export const SLOT_ZONE_IDS: readonly SlotZoneId[] = Object.keys(BUILDERS) as SlotZoneId[];
+
 export function buildZoneScene(
   zoneId: ZoneId,
   mats: LabMaterialLibrary,
   scalePreset: ScalePreset = 'F0',
   qualityPreset: QualityPreset = 'high',
+  reducedMotion?: boolean,
 ): BuiltZoneResult {
   let result: BuiltZoneResult;
   if (zoneId === 'Z00') {
     return buildBlueprintZ00(mats, scalePreset);
   }
   if (zoneId === 'Z03') {
-    result = buildZ03(mats, scalePreset);
+    result = buildZ03(mats, scalePreset, qualityPreset);
   } else if (zoneId === 'Z04') {
-    result = buildZ04(mats, scalePreset);
+    result = buildZ04(mats, scalePreset, qualityPreset);
   } else if (scalePreset === 'F0' || isFixedScaleZone(zoneId)) {
-    result = BUILDERS[zoneId](mats);
+    if (zoneId === 'Z07') {
+      result = buildZ07(mats, qualityPreset, reducedMotion);
+    } else if (zoneId === 'Z11') {
+      result = buildZ11(mats, qualityPreset, reducedMotion);
+    } else if (zoneId === 'Z15') {
+      result = buildZ15(mats, qualityPreset, reducedMotion);
+    } else if (zoneId === 'Z18') {
+      result = buildZ18(mats, qualityPreset, reducedMotion);
+    } else {
+      result = BUILDERS[zoneId](mats, qualityPreset);
+    }
   } else {
     result = buildExpandedZoneScene(zoneId, mats, scalePreset);
+  }
+
+  // Creature targets share the interactive layer 1 with props so the engine raycaster can pick them.
+  for (const creature of result.creatureTargets ?? []) {
+    creature.group.layers.enable(1);
+    creature.group.traverse((obj) => obj.layers.enable(1));
   }
 
   // Attach E1–E5 mainline enhancement hooks & physical GDD Ch.8 collectible clue nodes
@@ -92,7 +125,7 @@ export function buildZoneScene(
     result.group.add(dressing.group);
     const baseAnimate = result.animate;
     result.animate = (elapsed, delta, loopLevel) => {
-      baseAnimate(elapsed, delta, loopLevel);
+      baseAnimate?.(elapsed, delta, loopLevel);
       dressing.animate(elapsed, delta, loopLevel);
     };
   }

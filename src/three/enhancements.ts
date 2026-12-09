@@ -398,9 +398,10 @@ export function applyZoneEnhancements(
   // Subtle breathing pulse on uncollected documents
   if (zoneDocs.length > 0) {
     animateCallbacks.push((elapsed) => {
+      const t = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
       for (const n of addedNodes) {
         if (n.type === 'document' && n.state !== 'solved' && n.lampMaterial) {
-          n.lampMaterial.emissiveIntensity = 0.72 + Math.sin(elapsed * 3.2) * 0.35;
+          n.lampMaterial.emissiveIntensity = 0.72 + Math.sin(t * 3.2) * 0.35;
         }
       }
     });
@@ -421,7 +422,7 @@ export function applyZoneEnhancements(
   if (animateCallbacks.length > 0) {
     const baseAnim = result.animate;
     result.animate = (elapsed, delta, loopLevel) => {
-      baseAnim(elapsed, delta, loopLevel);
+      baseAnim?.(elapsed, delta, loopLevel);
       for (const cb of animateCallbacks) {
         cb(elapsed, delta, loopLevel);
       }

@@ -13,6 +13,8 @@ import {
 } from '../data/puzzleEngine';
 import { IconCheck, IconClose, IconDocument, IconKey } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
+import { pickLocalized } from './localizedText';
+import { formatE1CountdownMessage, formatE4ChargeStatus, puzzleNodeStatus } from './puzzleStatus';
 
 interface PuzzleHudDrawerProps {
   open: boolean;
@@ -80,7 +82,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
   };
 
   const excerptFor = (doc: (typeof CLUE_DOCUMENTS)[number]) =>
-    saveState.gameLang === 'en' ? (doc.excerptEn ?? doc.excerpt) : doc.excerpt;
+    pickLocalized(doc.excerpt, doc.excerptEn, saveState.gameLang);
 
   const currentPuzzleId = useMemo(() => getZonePuzzleId(currentZoneId), [currentZoneId]);
   const enh = useMemo(() => getMainlineEnhancementState(saveState, loopLevel), [saveState, loopLevel]);
@@ -94,6 +96,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
   const activeDef = currentPuzzleId ? PUZZLE_DEFINITIONS[currentPuzzleId] : null;
   const activeSolved = currentPuzzleId ? saveState.puzzlesSolved.includes(currentPuzzleId) : false;
   const activeSteps = currentPuzzleId ? saveState.puzzleStepProgress[currentPuzzleId] ?? [] : [];
+  const e1CountdownMessage = formatE1CountdownMessage(e1CountdownSec, saveState.gameLang);
 
   const enhancementCards: {
     code: string;
@@ -137,9 +140,12 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
       code: 'E4',
       title: 'Z18 核心艙液壓閘門蓄壓',
       active: enh.e4Enhanced,
-      statusText: enh.e4Enhanced
-        ? `已蓄壓：讀條 ${enh.e4GateChargeSec.toFixed(1)} 秒、僵直容許 ${enh.e4StaggerToleranceSec.toFixed(1)} 秒，管路泛墨綠。`
-        : `標準狀態：讀條 ${enh.e4GateChargeSec.toFixed(1)} 秒、僵直容許 ${enh.e4StaggerToleranceSec.toFixed(1)} 秒（須於 Z27 蓄壓）。`,
+      statusText: formatE4ChargeStatus(
+        enh.e4GateChargeSec,
+        enh.e4StaggerToleranceSec,
+        enh.e4Enhanced,
+        saveState.gameLang,
+      ),
       sourceZone: 'Z27',
       targetZone: 'Z18',
     },
@@ -243,9 +249,9 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
                   </span>
                 </div>
 
-                {activeDef.id === 'Z07_E1' && e1CountdownSec !== null && !activeSolved && (
+                {activeDef.id === 'Z07_E1' && !activeSolved && e1CountdownMessage && (
                   <div className="px-3 py-2 rounded-md border border-[#a3423c]/60 bg-[#211112] text-xs text-[#f5c2be] font-mono-tabular">
-                    四週目限時倒數：{e1CountdownSec} 秒內須完成六位密碼輸入
+                    {e1CountdownMessage}
                   </div>
                 )}
 
@@ -286,7 +292,7 @@ export const PuzzleHudDrawer: React.FC<PuzzleHudDrawerProps> = ({
                               done ? 'text-[#8bc9b5]' : 'text-[#8a939e]'
                             }`}
                           >
-                            {activeSolved ? '完成' : hitCount > 0 ? `已觸發 ×${hitCount}` : '操作'}
+                            {puzzleNodeStatus(activeSolved, hitCount, saveState.gameLang)}
                           </span>
                         </button>
                       );

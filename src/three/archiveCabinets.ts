@@ -55,12 +55,15 @@ export function computeCabinetColliders(
   id: string,
 ): { closedCollider: ObstacleBox2D; openCollider: ObstacleBox2D } {
   cabinetGroup.updateMatrixWorld(true);
-  const [halfW, halfD] = (cabinetGroup.userData.closedHalfSize as [number, number] | undefined) ?? [
-    0.6,
-    0.3,
-  ];
+  const taggedClosed = cabinetGroup.userData.closedHalfSize as [number, number] | undefined;
+  const safeClosedHalf = (value: number, fallback: number): number =>
+    Number.isFinite(value) && value > 0 ? Math.min(value, 2.5) : fallback;
+  const halfW = safeClosedHalf(taggedClosed?.[0] ?? NaN, 0.6);
+  const halfD = safeClosedHalf(taggedClosed?.[1] ?? NaN, 0.3);
   const openExtraFrontZ =
-    typeof cabinetGroup.userData.openExtraFrontZ === 'number'
+    typeof cabinetGroup.userData.openExtraFrontZ === 'number' &&
+    Number.isFinite(cabinetGroup.userData.openExtraFrontZ) &&
+    cabinetGroup.userData.openExtraFrontZ > 0
       ? cabinetGroup.userData.openExtraFrontZ
       : 0.36;
 
@@ -103,9 +106,7 @@ export function registerArchiveCabinets(
   let obstacleIndex = 0;
 
   zoneGroup.traverse((obj) => {
-    if (!(obj instanceof THREE.Group)) return;
-
-    if (obj.userData.isArchiveCabinet === true) {
+    if (obj instanceof THREE.Group && obj.userData.isArchiveCabinet === true) {
       const closedModel = obj.userData.cabinetClosedModel as THREE.Group | undefined;
       const openModel = obj.userData.cabinetOpenModel as THREE.Group | undefined;
       if (!closedModel || !openModel) return;
@@ -139,10 +140,11 @@ export function registerArchiveCabinets(
 
     if (obj.userData.isSolidObstacle === true) {
       obstacleIndex += 1;
-      const [hw, hd] = (obj.userData.colliderHalfSize as [number, number] | undefined) ?? [
-        0.45,
-        0.38,
-      ];
+      const tagged = obj.userData.colliderHalfSize as [number, number] | undefined;
+      const safeHalf = (value: number, fallback: number): number =>
+        Number.isFinite(value) && value > 0 ? Math.min(value, 2.5) : fallback;
+      const hw = safeHalf(tagged?.[0] ?? NaN, 0.45);
+      const hd = safeHalf(tagged?.[1] ?? NaN, 0.38);
       solidColliders.push(
         computeWorldFootprintBox(
           obj,
@@ -171,14 +173,23 @@ export function toggleArchiveCabinetTarget(cabinet: ArchiveCabinetTarget): boole
 /**
  * Returns the live list of 2D collision boxes for the active zone, dynamically reflecting
  * whether each archive cabinet is currently showing its closed or opened model.
+ *
+ * When an `out` array is supplied it is cleared and refilled so the hot render
+ * loop can reuse the same list instead of allocating one per frame.
  */
-export function getActiveZoneColliders(zone: BuiltZoneResult | null): ObstacleBox2D[] {
-  if (!zone) return [];
-  const boxes: ObstacleBox2D[] = [];
-  if (zone.solidColliders && zone.solidColliders.length > 0) {
+export function getActiveZoneColliders(
+  zone: BuiltZoneResult | null,
+  out?: ObstacleBox2D[],
+): ObstacleBox2D[] {
+  const boxes = out ?? [];
+  boxes.length = 0;
+  if (!zone) return boxes;
+  // A partially-corrupt in-memory zone may carry a non-array list; skip it
+  // instead of letting `push(...nonArray)` or a for-of throw mid-frame.
+  if (Array.isArray(zone.solidColliders) && zone.solidColliders.length > 0) {
     boxes.push(...zone.solidColliders);
   }
-  if (zone.interactiveCabinets && zone.interactiveCabinets.length > 0) {
+  if (Array.isArray(zone.interactiveCabinets) && zone.interactiveCabinets.length > 0) {
     for (const cab of zone.interactiveCabinets) {
       boxes.push(cab.isOpen ? cab.openCollider : cab.closedCollider);
     }

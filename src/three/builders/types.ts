@@ -79,6 +79,13 @@ export interface ArchiveCabinetTarget {
   openCollider: ObstacleBox2D;
 }
 
+export interface InspectablePropTarget {
+  id: string;
+  zoneId: ZoneId;
+  label: string;
+  group: THREE.Group;
+}
+
 export interface CassetteTapeTarget {
   id: string;
   label: string;
@@ -104,6 +111,9 @@ export interface BuiltZoneResult {
   doorPortals?: DoorPortalTarget[];
   interactiveCabinets?: ArchiveCabinetTarget[];
   cassettePlayers?: CassetteTapeTarget[];
+  inspectableProps?: InspectablePropTarget[];
+  /** Zone aberrations (muwen / gongzhan / qixun / luoyu), inspected on a separate card chain from props. */
+  creatureTargets?: InspectablePropTarget[];
   solidColliders?: ObstacleBox2D[];
   /** Syncs 3D room indicators/doors/hazards with save state & multi-loop level */
   onPuzzleStateSync?: (saveState: LabSaveState, loopLevel: number) => void;

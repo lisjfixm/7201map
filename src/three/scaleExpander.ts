@@ -40,10 +40,37 @@ interface Rect2D {
   zMax: number;
 }
 
-class PlacementTracker {
+/** Pure finite / non-negative half-size guard; NaN, ±Infinity or inverted AABB must never pass. */
+function isValidPlacementRect(cx: number, cz: number, hw: number, hd: number): boolean {
+  return (
+    Number.isFinite(cx) &&
+    Number.isFinite(cz) &&
+    Number.isFinite(hw) &&
+    Number.isFinite(hd) &&
+    hw >= 0 &&
+    hd >= 0
+  );
+}
+
+function isValidBoundsRect(bounds: Rect2D | undefined): boolean {
+  if (!bounds) return true;
+  return (
+    Number.isFinite(bounds.xMin) &&
+    Number.isFinite(bounds.xMax) &&
+    Number.isFinite(bounds.zMin) &&
+    Number.isFinite(bounds.zMax) &&
+    bounds.xMax >= bounds.xMin &&
+    bounds.zMax >= bounds.zMin
+  );
+}
+
+export class PlacementTracker {
   private boxes: Rect2D[] = [];
 
   public reserve(cx: number, cz: number, hw: number, hd: number) {
+    // Keep the public mutator on the same guard as `canPlace`: a non-finite or
+    // inverted half-size must never push a corrupt AABB into the overlap list.
+    if (!isValidPlacementRect(cx, cz, hw, hd)) return;
     this.boxes.push({
       xMin: cx - hw,
       xMax: cx + hw,
@@ -53,6 +80,8 @@ class PlacementTracker {
   }
 
   public canPlace(cx: number, cz: number, hw: number, hd: number, bounds?: Rect2D): boolean {
+    if (!isValidPlacementRect(cx, cz, hw, hd)) return false;
+    if (!isValidBoundsRect(bounds)) return false;
     const xMin = cx - hw;
     const xMax = cx + hw;
     const zMin = cz - hd;
@@ -1590,6 +1619,8 @@ export function buildExpandedZoneScene(
       const cartZ = d / 2 - 0.45;
       if (tracker.tryPlace(c.cx + c.cw * 0.18, cartZ, 0.4, 0.35, bnd)) {
         const cart = new THREE.Group();
+        cart.userData.isSolidObstacle = true;
+        cart.userData.colliderHalfSize = [0.3, 0.23];
         const tub = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.42), mats.hazardYellow);
         tub.position.y = 0.24;
         const mopStick = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.35, 6), mats.woodWorn);
@@ -1733,6 +1764,8 @@ export function buildExpandedZoneScene(
     tracker.reserve(w / 2 - 0.8, gateZ, 0.9, 1.4);
 
     const turnstile = new THREE.Group();
+    turnstile.userData.isSolidObstacle = true;
+    turnstile.userData.colliderHalfSize = [0.22, 0.45];
     turnstile.position.set(w / 2 - 2.6, 0, gateZ);
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, 0.85), mats.rustedMetal);
     post.position.y = 0.475;
@@ -1766,6 +1799,8 @@ export function buildExpandedZoneScene(
     // Reception counter in near spine cell (never overlapping partitions!)
     const mainCell = cells.find((c) => c.isSouthOuter && c.isSpine) ?? cells[0];
     const counter = new THREE.Group();
+    counter.userData.isSolidObstacle = true;
+    counter.userData.colliderHalfSize = [1.6, 0.45];
     counter.position.set(mainCell.cx, 0, mainCell.cz);
     const deskBody = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.05, 0.85), mats.concrete);
     deskBody.position.y = 0.525;
@@ -1794,6 +1829,8 @@ export function buildExpandedZoneScene(
       const bnd = cellBounds(c, 0.55);
       if (tracker.tryPlace(c.cx - c.cw * 0.25, c.cz - c.cd * 0.25, 0.9, 0.4, bnd)) {
         const bench = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.52), mats.woodWorn);
+        bench.userData.isSolidObstacle = true;
+        bench.userData.colliderHalfSize = [0.8, 0.28];
         bench.position.set(c.cx - c.cw * 0.25, 0.225, c.cz - c.cd * 0.25);
         root.add(bench);
       }
@@ -1821,6 +1858,8 @@ export function buildExpandedZoneScene(
       if (idx % 3 === 1) {
         const vitZ = zSide < 0 ? d / 2 - 0.24 : -d / 2 + 0.24;
         const vit = new THREE.Group();
+        vit.userData.isSolidObstacle = true;
+        vit.userData.colliderHalfSize = [0.72, 0.26];
         vit.position.set(x, 0, vitZ);
         const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.44), mats.darkMetal);
         plinth.position.y = 0.45;
@@ -2580,6 +2619,8 @@ export function buildExpandedZoneScene(
     // North outer wall: Fume hood flush on north wall
     const northCell = cells.find((c) => c.isNorthOuter && c.isSpine) ?? cells[cells.length - 1];
     const hood = new THREE.Group();
+    hood.userData.isSolidObstacle = true;
+    hood.userData.colliderHalfSize = [1.12, 0.48];
     hood.position.set(northCell.cx, 0, -d / 2 + 0.48);
     const baseCab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.88, 0.88), mats.darkMetal);
     baseCab.position.y = 0.44;
@@ -2899,6 +2940,8 @@ export function buildExpandedZoneScene(
     const slabZ = scale === 'A' ? 0 : -apothem * 0.45;
 
     const slab = new THREE.Group();
+    slab.userData.isSolidObstacle = true;
+    slab.userData.colliderHalfSize = [0.6, 1.1];
     slab.position.set(slabX, 0, slabZ);
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 2.15), mats.fabricPale);
     plinth.position.y = 0.36;
@@ -2918,6 +2961,8 @@ export function buildExpandedZoneScene(
     root.add(slab);
 
     const table = new THREE.Group();
+    table.userData.isSolidObstacle = true;
+    table.userData.colliderHalfSize = [0.3, 0.3];
     table.position.set(slabX + 1.08, 0, slabZ - 0.2);
     const tTop = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 0.55), mats.woodWorn);
     tTop.position.y = 0.64;
@@ -3104,45 +3149,50 @@ export function buildExpandedZoneScene(
     ambientIntensity: profile.ambientIntensity,
     pickables: [],
     animate: (elapsed, delta, loopLevel) => {
-      dust.position.y = Math.sin(elapsed * 0.38) * 0.04;
+      const t = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+      const lv = Number.isFinite(loopLevel) ? Math.max(1, loopLevel) : 1;
+      const safeDelta = Number.isFinite(delta) && delta > 0 ? delta : 0;
+      dust.position.y = Math.sin(t * 0.38) * 0.04;
 
       for (let i = 0; i < animatedLights.length; i++) {
         const a = animatedLights[i];
-        a.light.intensity = a.base + Math.sin(elapsed * a.freq + a.phase) * 0.24;
+        const aPhase = Number.isFinite(a.phase) ? a.phase : 0;
+        a.light.intensity = a.base + Math.sin(t * a.freq + aPhase) * 0.24;
       }
 
       for (let i = 0; i < flickerTubes.length; i++) {
         const ft = flickerTubes[i];
-        const on = Math.sin(elapsed * 19.0 + i * 3.1) * Math.sin(elapsed * 6.8 + i) > -0.38;
+        const on = Math.sin(t * 19.0 + i * 3.1) * Math.sin(t * 6.8 + i) > -0.38;
         ft.light.intensity = on ? 3.8 : 0.3;
         ft.mat.emissiveIntensity = on ? 2.1 : 0.1;
         if (corridorSilhouette && i === 0) {
           const sMat = corridorSilhouette.material as THREE.MeshBasicMaterial;
-          sMat.opacity = loopLevel >= 2 && !on && Math.sin(elapsed * 1.9) > 0.72 ? 0.32 : 0.0;
+          sMat.opacity = lv >= 2 && !on && Math.sin(t * 1.9) > 0.72 ? 0.32 : 0.0;
         }
       }
 
       for (let i = 0; i < animatedEyeballs.length; i++) {
         const eb = animatedEyeballs[i];
-        eb.eyeBall.rotation.y = Math.sin(elapsed * 1.45 + eb.phase) * 0.35;
-        eb.eyeBall.rotation.x = Math.cos(elapsed * 0.9 + eb.phase) * 0.12;
+        const ebPhase = Number.isFinite(eb.phase) ? eb.phase : 0;
+        eb.eyeBall.rotation.y = Math.sin(t * 1.45 + ebPhase) * 0.35;
+        eb.eyeBall.rotation.x = Math.cos(t * 0.9 + ebPhase) * 0.12;
       }
 
       for (let i = 0; i < animatedReels.length; i++) {
-        animatedReels[i].rotation.y += delta * (i % 2 === 0 ? 0.85 : 0.62);
+        animatedReels[i].rotation.y += safeDelta * (i % 2 === 0 ? 0.85 : 0.62);
       }
 
       for (let i = 0; i < mistClouds.length; i++) {
-        mistClouds[i].position.x = Math.sin(elapsed * 0.55 + i * 1.9) * 0.15;
+        mistClouds[i].position.x = Math.sin(t * 0.55 + i * 1.9) * 0.15;
       }
 
       if (jawRing) {
-        const breath = 1 + Math.sin(elapsed * 1.4) * 0.035;
-        jawRing.scale.set(breath, 1 + Math.sin(elapsed * 1.4) * 0.12, breath);
+        const breath = 1 + Math.sin(t * 1.4) * 0.035;
+        jawRing.scale.set(breath, 1 + Math.sin(t * 1.4) * 0.12, breath);
       }
 
       if (chaseStrips.length > 0) {
-        const activeIdx = Math.floor(elapsed * 5.0) % chaseStrips.length;
+        const activeIdx = Math.floor(t * 5.0) % chaseStrips.length;
         for (let i = 0; i < chaseStrips.length; i++) {
           const mat = chaseStrips[i].material as THREE.MeshBasicMaterial;
           const dist = Math.abs(i - activeIdx);
@@ -3151,28 +3201,28 @@ export function buildExpandedZoneScene(
       }
 
       if (candleFlame && candleLight) {
-        candleLight.intensity = 1.35 + Math.sin(elapsed * 9.5) * 0.18;
-        candleFlame.scale.y = 0.9 + Math.sin(elapsed * 11) * 0.15;
+        candleLight.intensity = 1.35 + Math.sin(t * 9.5) * 0.18;
+        candleFlame.scale.y = 0.9 + Math.sin(t * 11) * 0.15;
       }
 
       for (let i = 0; i < mirrorSilhouettes.length; i++) {
-        mirrorSilhouettes[i].rotation.z = Math.sin(elapsed * 0.8 - i * 0.3) * 0.035;
+        mirrorSilhouettes[i].rotation.z = Math.sin(t * 0.8 - i * 0.3) * 0.035;
       }
 
       for (let i = 0; i < mirrorLampMats.length; i++) {
         const base = Math.max(0.08, 1 - (i / Math.max(1, mirrorLampMats.length)) * 0.85);
-        const wave = 0.85 + Math.sin(elapsed * 1.1 - i * 0.6) * 0.15;
+        const wave = 0.85 + Math.sin(t * 1.1 - i * 0.6) * 0.15;
         mirrorLampMats[i].color.setHex(0xe6dcc4).multiplyScalar(base * wave);
       }
 
       for (let i = 0; i < crtStaticScreens.length; i++) {
         const m = crtStaticScreens[i].material as THREE.MeshStandardMaterial;
-        m.emissiveIntensity = 0.85 + Math.sin(elapsed * 24 + i * 2) * 0.22;
+        m.emissiveIntensity = 0.85 + Math.sin(t * 24 + i * 2) * 0.22;
       }
 
       if (z12SweepSpot && z12Band) {
-        z12SweepSpot.target.position.x = Math.sin(elapsed * 1.1) * Math.min(2.4, w * 0.42);
-        z12Band.position.z = -d / 2 + 0.3 + Math.sin(elapsed * 1.1) * 0.12;
+        z12SweepSpot.target.position.x = Math.sin(t * 1.1) * Math.min(2.4, w * 0.42);
+        z12Band.position.z = -d / 2 + 0.3 + Math.sin(t * 1.1) * 0.12;
       }
     },
   };

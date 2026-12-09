@@ -197,7 +197,9 @@ export function toggleCassettePlayer(
 /** Spins the visible tape reels while the recorder is playing. */
 export function spinCassetteReels(target: CassetteTapeTarget, delta: number): void {
   if (!target.isPlaying) return;
+  const safeDelta = Number.isFinite(delta) && delta > 0 ? delta : 0;
+  if (safeDelta === 0) return;
   const speed = 2.6;
-  if (target.reelLeft) target.reelLeft.rotation.z -= speed * delta;
-  if (target.reelRight) target.reelRight.rotation.z -= speed * delta;
+  if (target.reelLeft) target.reelLeft.rotation.z -= speed * safeDelta;
+  if (target.reelRight) target.reelRight.rotation.z -= speed * safeDelta;
 }

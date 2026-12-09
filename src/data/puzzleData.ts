@@ -402,6 +402,9 @@ export const PUZZLE_ORDER: PuzzleId[] = [
 ];
 
 export function getZonePuzzleId(zoneId: ZoneId): PuzzleId | null {
+  // Non-string raw ids (corrupt persisted zone, number, null) must not reach
+  // the `in` operator, which throws on a non-object left operand.
+  if (typeof zoneId !== 'string') return null;
   if (zoneId === 'Z07') return 'Z07_E1';
   if (zoneId in PUZZLE_DEFINITIONS) return zoneId as PuzzleId;
   return null;

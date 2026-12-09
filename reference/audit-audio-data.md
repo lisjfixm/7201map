@@ -297,7 +297,7 @@ puzzleStepProgress: parsed.puzzleStepProgress && typeof parsed.puzzleStepProgres
 | `monologue.test.ts` | 3 | 20 條、slot 唯一、解析、once 旗標 | 覆蓋適當 |
 | `horrorRoomSpecs.test.ts` | 3 | 尺寸/色溫/FOV、全部 existing、雙語鎖定 | 覆蓋適當 |
 
-> 本輪未執行測試；以上為靜態斷言合理性評估。基線回報「tsc 通過、53 項測試全綠、build 成功」，未於本輪覆驗。
+> 本輪未執行測試；以上為靜態斷言合理性評估。基線回報「tsc 通過、53 項測試全綠、build 成功」（審計當時數；vdb 0.15 基線 217 項），未於本輪覆驗。
 
 ---
 

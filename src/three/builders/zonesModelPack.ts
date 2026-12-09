@@ -6,11 +6,18 @@ import {
   createDoorAssembly,
   createFlashlightProp,
   createFloatingDust,
+  createFloorDrainGrille,
+  createHookRail,
+  createJunctionBox,
   createKeyRing,
   createT8Fixture,
+  createToolWorkbench,
+  createWallPlacard,
+  createWallShelf,
+  createWasteBin,
   makeRng,
 } from '../props';
-import type { BuiltZoneResult } from './types';
+import type { BuiltZoneResult, InspectablePropTarget } from './types';
 
 function createStandardHierarchy(rootName: string): {
   group: THREE.Group;
@@ -176,14 +183,14 @@ function createCassetteRecorder(mats: LabMaterialLibrary): THREE.Group {
 
 /**
  * Z30 - SECURITY GUARD POST (B0)
- * 7201map vdb 0.1: 3.5 m x 3.0 m x 2.7 m, 0.1 m wall thickness, south steel door,
+ * 7201map vdb 0.1: 3.6 m x 3.2 m x 2.7 m, 0.1 m wall thickness, south steel door,
  * upper rough concrete + lower 1.1 m desaturated olive-grey kick-paint band.
  * Named hierarchy: RoomShell / Furniture / Props / Fixtures / Lights.
  */
 export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
   const { group, roomShell, furniture, props, fixtures, lights } = createStandardHierarchy('Z30_SecurityGuardPost');
-  const w = 3.5;
-  const d = 3.0;
+  const w = 3.6;
+  const d = 3.2;
   const h = 2.7;
   const wallT = 0.1;
 
@@ -275,7 +282,7 @@ export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
   }
   dutyBench.add(benchTop, benchApron, leftPedestal, modestyPanel);
 
-  // Static pocket-prop display on the bench top (no picking / backpack wiring)
+  // Pocket-prop display on the bench top (inspectable: hover label + short pulse)
   const benchKeys = createKeyRing(mats);
   benchKeys.position.set(-0.36, 0.75, 0.18);
   benchKeys.rotation.y = 0.4;
@@ -283,6 +290,11 @@ export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
   benchFlashlight.position.set(0.3, 0.75, -0.16);
   benchFlashlight.rotation.y = -0.5;
   dutyBench.add(benchKeys, benchFlashlight);
+
+  const inspectableProps: InspectablePropTarget[] = [
+    { id: 'prop-keys-z30', zoneId: 'Z30', label: '鏽鑰匙串', group: benchKeys },
+    { id: 'prop-flashlight-z30', zoneId: 'Z30', label: '舊手電筒', group: benchFlashlight },
+  ];
 
   addContactShadow(dutyBench, mats, 1.85, 0.96, 0.5);
   furniture.add(dutyBench);
@@ -502,6 +514,29 @@ export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
   chair.add(seat, back, crossBar);
   addContactShadow(chair, mats, 0.62, 0.62, 0.44);
   furniture.add(chair);
+
+  // 6) Restrained R12 tool workbench against the south-east wall, facing the aisle;
+  // kept clear of the south steel door swing and the east baton rack.
+  const toolBench = createToolWorkbench(mats, 13);
+  toolBench.name = 'tool_workbench_01';
+  toolBench.position.set(0.90, 0, 1.12);
+  toolBench.rotation.y = Math.PI;
+  furniture.add(toolBench);
+
+  // R15 fixed-scale fill: west-wall duty shelf between the roster board and the
+  // bench, plus a small east-wall placard between the key cabinet and baton rack.
+  // The duty bench, monitor wall, recorder, flashlight and key ring are kept.
+  const z30Shelf = createWallShelf(mats, 7301, 0.8);
+  z30Shelf.name = 'z30_wall_shelf_01';
+  z30Shelf.rotation.y = Math.PI / 2;
+  z30Shelf.position.set(-w / 2 + 0.03, 1.85, -0.6);
+  fixtures.add(z30Shelf);
+
+  const z30Placard = createWallPlacard(mats, 7302, 0.36, 0.26);
+  z30Placard.name = 'z30_wall_placard_01';
+  z30Placard.rotation.y = -Math.PI / 2;
+  z30Placard.position.set(w / 2 - 0.03, 1.95, 1.25);
+  fixtures.add(z30Placard);
 
   // --- Props ---
   // 1) Register book: closed book 0.25 x 0.03 x 0.18 on bench
@@ -731,6 +766,7 @@ export function buildZ30(mats: LabMaterialLibrary): BuiltZoneResult {
     ambientColor: 0x16191a,
     ambientIntensity: 0.26,
     pickables: [],
+    inspectableProps,
     animate: (elapsed, _delta, loopLevel) => {
       const hum = 1 + Math.sin(elapsed * 14.0) * 0.015;
       benchLight.intensity = 2.15 * hum * (1 - (loopLevel - 1) * 0.06);
@@ -1067,6 +1103,34 @@ export function buildZ31(mats: LabMaterialLibrary): BuiltZoneResult {
     fixtures.add(cond);
   }
 
+  // R14 wall details: blank placard on the blank north-east wall stretch and a
+  // hook rail on the matching south-east stretch; mailbox banks, bulletin
+  // boards, bench and the west entry door are kept clear.
+  const z31Placard = createWallPlacard(mats, 7311, 0.4, 0.28);
+  z31Placard.name = 'z31_wall_placard_01';
+  z31Placard.position.set(4.0, 1.50, -w / 2 + 0.02);
+  fixtures.add(z31Placard);
+
+  const z31Rail = createHookRail(mats, 1.0);
+  z31Rail.name = 'z31_hook_rail_01';
+  z31Rail.position.set(4.2, 1.60, w / 2 - 0.02);
+  z31Rail.rotation.y = Math.PI;
+  fixtures.add(z31Rail);
+
+  // R15 fixed-scale fill: a north-wall shelf on the blank east stretch and a
+  // south-wall junction box beside the hook rail. Mailbox banks, bulletin boards,
+  // bench, umbrella bucket and the west entry door are kept clear.
+  const z31Shelf = createWallShelf(mats, 7311, 1.0);
+  z31Shelf.name = 'z31_wall_shelf_01';
+  z31Shelf.position.set(5.0, 1.95, -w / 2 + 0.03);
+  fixtures.add(z31Shelf);
+
+  const z31Junction = createJunctionBox(mats, 7312);
+  z31Junction.name = 'z31_junction_box_01';
+  z31Junction.rotation.y = Math.PI;
+  z31Junction.position.set(5.2, 1.7, w / 2 - 0.05);
+  fixtures.add(z31Junction);
+
   // Thin low floor fog & dust
   addLowFloorFogLayer(roomShell, mats, len, w, 10, 7231, 0.09);
   const dust = createFloatingDust(
@@ -1122,7 +1186,7 @@ export function buildZ31(mats: LabMaterialLibrary): BuiltZoneResult {
 export function buildZ32(mats: LabMaterialLibrary): BuiltZoneResult {
   const { group, roomShell, furniture, props, fixtures, lights } = createStandardHierarchy('Z32_SharedBathroom');
   const w = 6.0;
-  const d = 3.5;
+  const d = 3.6;
   const h = 2.7;
 
   // --- RoomShell ---
@@ -1478,6 +1542,27 @@ export function buildZ32(mats: LabMaterialLibrary): BuiltZoneResult {
   bucket.add(bShell, bBottom, bRim, bWater, bWire);
   addContactShadow(bucket, mats, 0.44, 0.44, 0.48);
   props.add(bucket);
+
+  // R14: grounded waste bin in the free SW corner; the native drain channel,
+  // mop, bucket and basins keep their existing positions and fixtures.
+  const z32Bin = createWasteBin(mats, 7321);
+  z32Bin.name = 'z32_waste_bin_01';
+  z32Bin.position.set(-w / 2 + 0.38, 0, d / 2 - 0.38);
+  props.add(z32Bin);
+
+  // R15 fixed-scale fill: a floor drain grille off the shower curb and a small
+  // north-wall corner shelf. The three partitions, heads, curtains, basins,
+  // mirror, drain channel, mop, bucket and the R14 waste bin are preserved;
+  // no experimental furniture is added.
+  const z32Drain = createFloorDrainGrille(mats, 0.3);
+  z32Drain.name = 'z32_floor_drain_grille_01';
+  z32Drain.position.set(1.8, 0, -1.3);
+  props.add(z32Drain);
+
+  const z32Shelf = createWallShelf(mats, 7322, 0.7);
+  z32Shelf.name = 'z32_wall_shelf_01';
+  z32Shelf.position.set(-2.0, 1.9, -d / 2 + 0.03);
+  fixtures.add(z32Shelf);
 
   // 3) Subtle fitting props: soap bar on middle basin rim + subtle damp floor puddles near drain & open shower
   const soapBar = new THREE.Group();

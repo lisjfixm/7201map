@@ -2,15 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CHECKLIST_C_ITEMS,
   CHECKLIST_SCALE_ITEMS,
-  MATERIAL_CARDS,
-  MATERIAL_PROMPTS_EN,
-  NEGATIVE_PROMPT_CN,
-  NEGATIVE_PROMPT_EN,
   SCALE_ORDER,
   SCALE_PRESETS,
-  STYLE_LOCK_CN,
-  STYLE_LOCK_EN,
-  SUB_AREA_CONNECTION_PROMPT_EN,
   ZONES,
   getZoneScaledMetrics,
   type CameraPresetSpec,
@@ -19,6 +12,8 @@ import {
   type ZoneId,
   type ZoneSpec,
 } from '../data/laboratoryData';
+import { assembleAuditPrompt } from '../data/auditPrompt';
+import { formatCeilingDelta, formatLoopFogDensity } from './auditFormat';
 import { IconCheck, IconClose, IconCopy } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -83,42 +78,23 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
   const autoSubConn = (scalePreset === 'B' || scalePreset === 'C') && cameraMode === 'connection';
   const effectiveSubConn = includeSubConn || autoSubConn;
 
-  const composedPrompt = useMemo(() => {
-    if (lang === 'en') {
-      const blocks: string[] = [STYLE_LOCK_EN, zone.promptEn];
-
-      if (includeScale && scalePreset !== 'F0' && scaleSpec.promptEn) {
-        blocks.push(scaleSpec.promptEn);
-      }
-      if (effectiveSubConn && (scalePreset === 'B' || scalePreset === 'C')) {
-        blocks.push(SUB_AREA_CONNECTION_PROMPT_EN);
-      }
-      if (includeMaterials && zone.materials.length > 0) {
-        const matPrompts = zone.materials
-          .map((mid) => MATERIAL_PROMPTS_EN[mid])
-          .filter(Boolean)
-          .join('\n\n');
-        if (matPrompts) blocks.push(matPrompts);
-      }
-      blocks.push(`Negative prompt: ${NEGATIVE_PROMPT_EN}`);
-      return blocks.join('\n\n');
-    }
-
-    const matPromptsCn = zone.materials
-      .map((mid) => MATERIAL_CARDS.find((m) => m.id === mid)?.promptCn)
-      .filter(Boolean)
-      .join('\n');
-    const scaleHeaderCn =
-      scalePreset === 'F0'
-        ? '規模設定：原版基準 F0（1× 面積）'
-        : `規模設定：${scaleSpec.name}（${scaleSpec.areaLabel}、層高 +${scaleSpec.ceilingDelta.toFixed(1)} m、${scaleSpec.partitionLabel}、道具量 ${scaleSpec.propRangeLabel}）`;
-    return `${STYLE_LOCK_CN}\n\n${scaleHeaderCn}\n\n${zone.promptCn}\n\n${matPromptsCn}\n\n${NEGATIVE_PROMPT_CN}`;
-  }, [zone, lang, includeScale, scalePreset, scaleSpec, effectiveSubConn, includeMaterials]);
+  const composedPrompt = useMemo(
+    () =>
+      assembleAuditPrompt({
+        zone,
+        scaleSpec,
+        lang,
+        includeScale,
+        includeSubConn,
+        autoSubConn,
+        includeMaterials,
+      }),
+    [zone, scaleSpec, lang, includeScale, includeSubConn, autoSubConn, includeMaterials],
+  );
 
   if (!open) return null;
 
-  const currentFog =
-    zone.fogDensity > 0 ? (zone.fogDensity + (loopLevel - 1) * 0.0075).toFixed(3) : '0.000（藍圖模式）';
+  const currentFog = formatLoopFogDensity(zone.fogDensity, loopLevel);
 
   const checklistTotal =
     scalePreset === 'F0'
@@ -344,7 +320,7 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
                 </div>
                 <div>
                   <div className="text-[11px] text-[#8a939e]">
-                    當前尺寸（層高 +{scaleSpec.ceilingDelta.toFixed(1)} m）
+                    當前尺寸（層高 {formatCeilingDelta(scaleSpec.ceilingDelta)}）
                   </div>
                   <div className="text-[#eceef0] font-mono-tabular mt-1.5">{metrics.displayDims}</div>
                 </div>
@@ -474,7 +450,7 @@ export const PromptAuditModal: React.FC<PromptAuditModalProps> = ({
             <div className="space-y-4">
               <div className="text-xs text-[#8a939e] flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
                 <span>
-                  對照版本：<strong className="text-[#eceef0] font-medium">{scaleSpec.name}</strong>（{scaleSpec.areaLabel} · 層高 +{scaleSpec.ceilingDelta.toFixed(1)} m · {scaleSpec.partitionLabel}）
+                  對照版本：<strong className="text-[#eceef0] font-medium">{scaleSpec.name}</strong>（{scaleSpec.areaLabel} · 層高 {formatCeilingDelta(scaleSpec.ceilingDelta)} · {scaleSpec.partitionLabel}）
                 </span>
                 <span>週目對應：{scaleSpec.loopMapping}</span>
               </div>

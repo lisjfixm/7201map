@@ -5,20 +5,30 @@ import {
   addContactShadow,
   addInstancedZoneClutter,
   buildRoomShell,
+  createCableBundle,
+  createCableTray,
+  createCrateStack,
   createDoorAssembly,
   createFireExtinguisher,
   createFloatingDust,
+  createIcicleCluster,
   createInsulatedPipe,
+  createJunctionBox,
   createNightstandWithLamp,
   createNotebook,
   createPocketWatch,
   createSingleBed,
+  createSpecimenJar,
+  createSupplyCart,
   createT8Fixture,
+  createValveHandwheel,
+  createWallPlacard,
 } from '../props';
-import type { BuiltZoneResult } from './types';
+import type { BuiltZoneResult, InspectablePropTarget } from './types';
+import { scaleInstancedClutterCount, type QualityPreset } from '../qualityConfig';
 
 /** Z01: B1 107 Starting Room (3.8 x 4.5 x 2.7m) */
-export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ01(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 3.8;
   const d = 4.5;
@@ -72,7 +82,7 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
   stand.position.set(-w / 2 + 0.34, 0, -1.65);
   stand.rotation.y = Math.PI / 2;
 
-  // Static pocket-prop display on the nightstand top (no picking / backpack wiring)
+  // Static pocket-prop display on the nightstand top (inspectable: hover label + short pulse)
   const standWatch = createPocketWatch(mats);
   standWatch.position.set(0.11, 0.54, 0.08);
   standWatch.rotation.y = 0.3;
@@ -80,6 +90,11 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
   standNotebook.position.set(-0.1, 0.54, 0.09);
   standNotebook.rotation.y = -0.2;
   stand.add(standWatch, standNotebook);
+
+  const inspectableProps: InspectablePropTarget[] = [
+    { id: 'prop-watch-z01', zoneId: 'Z01', label: '舊懷錶', group: standWatch },
+    { id: 'prop-notebook-z01', zoneId: 'Z01', label: '皮面筆記本', group: standNotebook },
+  ];
 
   group.add(stand);
 
@@ -160,9 +175,9 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(pipe, emptyT8.group);
 
   addInstancedZoneClutter(group, mats, { minX: -1.4, maxX: 1.5, minZ: -1.9, maxZ: 1.9 }, 107, {
-    papers: 32,
-    rubble: 28,
-    scuffs: 24,
+    papers: scaleInstancedClutterCount(32, quality),
+    rubble: scaleInstancedClutterCount(28, quality),
+    scuffs: scaleInstancedClutterCount(24, quality),
   });
 
   const dust = createFloatingDust(mats, { minX: -1.7, maxX: 1.7, minY: 0.3, maxY: 2.3, minZ: -2.0, maxZ: 2.0 }, 90, 1071);
@@ -186,18 +201,21 @@ export function buildZ01(mats: LabMaterialLibrary): BuiltZoneResult {
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.35,
     pickables: [],
+    inspectableProps,
     animate: (elapsed, _delta, loopLevel) => {
-      lampLight.intensity = (2.25 + Math.sin(elapsed * 2.8) * 0.06) * (1 - (loopLevel - 1) * 0.08);
-      dust.position.y = Math.sin(elapsed * 0.4) * 0.04;
+      const t = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+      const lv = Number.isFinite(loopLevel) ? Math.max(1, loopLevel) : 1;
+      lampLight.intensity = (2.25 + Math.sin(t * 2.8) * 0.06) * Math.max(0.6, 1 - (lv - 1) * 0.08);
+      dust.position.y = Math.sin(t * 0.4) * 0.04;
     },
   };
 }
 
-/** Z02: B1 Dormitory Corridor (18 x 2.3 x 2.7m) with 12 doors, 0.7m breach gap & flickering T8 */
-export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z02: B1 Dormitory Corridor (18 x 2.5 x 2.7m) with 12 doors, 0.7m breach gap & flickering T8 */
+export function buildZ02(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const len = 18.0;
-  const w = 2.3;
+  const w = 2.5;
   const h = 2.7;
 
   group.add(
@@ -237,9 +255,9 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
     } else {
       // 0.7m wide wall breach gap with exposed rebar & plaster rubble leading to Z06
       const breach = new THREE.Group();
-      breach.position.set(x + 1.1, 0, -w / 2 + 0.02);
+      breach.position.set(x + 1.1, 0, -w / 2 + 0.05);
       const voidBox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.76, 1.95, 0.14),
+        new THREE.BoxGeometry(0.76, 1.95, 0.1),
         new THREE.MeshBasicMaterial({ color: 0x050506 }),
       );
       voidBox.position.y = 0.98;
@@ -249,7 +267,7 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
         const edgeSign = r % 2 === 0 ? -1 : 1;
         const rebar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), mats.rustedMetal);
         rebar.rotation.z = Math.PI / 2 + edgeSign * 0.22;
-        rebar.position.set(edgeSign * 0.43, 0.36 + r * 0.36, 0.05);
+        rebar.position.set(edgeSign * 0.43, 0.36 + r * 0.36, 0.04);
         breach.add(rebar);
       }
       group.add(breach);
@@ -274,19 +292,44 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Corridor props: mop cart, toppled bucket, laundry trolley, noticeboard, fire extinguisher
   const cart = new THREE.Group();
+  cart.userData.isSolidObstacle = true;
+  cart.userData.colliderHalfSize = [0.3, 0.24];
   const tub = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.42), mats.hazardYellow);
   tub.position.y = 0.3;
   const mopStick = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.38, 6), mats.woodWorn);
   mopStick.position.set(0.1, 0.72, 0);
   mopStick.rotation.z = -0.25;
   cart.add(tub, mopStick);
-  cart.position.set(-2.5, 0, 0.72);
+  cart.position.set(-2.5, 0, 0.78);
   addContactShadow(cart, mats, 0.75, 0.65, 0.48);
   group.add(cart);
 
   const ext = createFireExtinguisher(mats);
-  ext.position.set(-5.2, 0, -0.92);
+  ext.position.set(-5.2, 0, -0.96);
   group.add(ext);
+
+  // R14: wall-top cable bundle, two junction boxes and one blank door plate,
+  // kept between door openings and clear of the extinguisher / mop cart route.
+  const z02Bundle = createCableBundle(mats, 1.6);
+  z02Bundle.name = 'z02_cable_bundle_01';
+  z02Bundle.position.set(2.6, h - 0.24, w / 2 - 0.10);
+  group.add(z02Bundle);
+
+  const z02BoxA = createJunctionBox(mats, 21);
+  z02BoxA.name = 'z02_junction_box_01';
+  z02BoxA.position.set(-8.05, 1.5, -w / 2 + 0.02);
+  group.add(z02BoxA);
+
+  const z02BoxB = createJunctionBox(mats, 22);
+  z02BoxB.name = 'z02_junction_box_02';
+  z02BoxB.rotation.y = Math.PI;
+  z02BoxB.position.set(2.65, 1.5, w / 2 - 0.02);
+  group.add(z02BoxB);
+
+  const z02Placard = createWallPlacard(mats, 23, 0.4, 0.28);
+  z02Placard.name = 'z02_wall_placard_01';
+  z02Placard.position.set(2.1, 1.52, -w / 2 + 0.02);
+  group.add(z02Placard);
 
   // Overhead pipes & 6 T8 fixtures (3rd flickering, 6th steady far cool white)
   const mainPipe = createInsulatedPipe(mats, len - 0.4, true);
@@ -312,10 +355,10 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
   silhouette.position.set(6.4, 0.82, 0.05);
   group.add(silhouette);
 
-  addInstancedZoneClutter(group, mats, { minX: -8.2, maxX: 8.2, minZ: -0.95, maxZ: 0.95 }, 202, {
-    papers: 48,
-    rubble: 42,
-    scuffs: 36,
+  addInstancedZoneClutter(group, mats, { minX: -8.2, maxX: 8.2, minZ: -1.05, maxZ: 1.05 }, 202, {
+    papers: scaleInstancedClutterCount(48, quality),
+    rubble: scaleInstancedClutterCount(42, quality),
+    scuffs: scaleInstancedClutterCount(36, quality),
   });
 
   // Lights
@@ -357,7 +400,7 @@ export function buildZ02(mats: LabMaterialLibrary): BuiltZoneResult {
  * - B  (Loop 3): 2-storey switchback (4 flights = 48 steps, 11.3 m height)
  * - C  (Loop 4-5): 4-storey switchback (8 flights = 96 steps, 20.0 m height)
  */
-export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0'): BuiltZoneResult {
+export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0', quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 3.6;
   const d = 6.2;
@@ -541,10 +584,24 @@ export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
     ceilPipe.position.set(-1.25, h - 0.22, 0);
     group.add(ceilPipe);
 
+    // R14: one wall junction box + a short wall-top cable bundle on the east
+    // entry wall, above the side plinth and clear of the stair flight / handrail.
+    const z03Box = createJunctionBox(mats, 31);
+    z03Box.name = 'z03_junction_box_01';
+    z03Box.rotation.y = -Math.PI / 2;
+    z03Box.position.set(w / 2 - 0.02, 1.5, 2.35);
+    group.add(z03Box);
+
+    const z03Bundle = createCableBundle(mats, 1.0);
+    z03Bundle.name = 'z03_cable_bundle_01';
+    z03Bundle.rotation.y = Math.PI / 2;
+    z03Bundle.position.set(w / 2 - 0.08, h - 0.30, 1.9);
+    group.add(z03Bundle);
+
     addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 1.5, minZ: 1.7, maxZ: 2.95 }, 303, {
-      papers: 18,
-      rubble: 24,
-      scuffs: 18,
+      papers: scaleInstancedClutterCount(18, quality),
+      rubble: scaleInstancedClutterCount(24, quality),
+      scuffs: scaleInstancedClutterCount(18, quality),
     });
 
     const redLight = new THREE.PointLight(0xff3b30, 3.6, 8.0, 1.6);
@@ -806,9 +863,9 @@ export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
 
   // Ground entry floor clutter (y = 0)
   addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 1.5, minZ: 1.65, maxZ: 2.9 }, 303, {
-    papers: 24,
-    rubble: 32,
-    scuffs: 22,
+    papers: scaleInstancedClutterCount(24, quality),
+    rubble: scaleInstancedClutterCount(32, quality),
+    scuffs: scaleInstancedClutterCount(22, quality),
   });
 
   // Top cold white spotlight spilling down from the B0 top landing door
@@ -842,7 +899,7 @@ export function buildZ03(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
  * - B  (Loop 3): 24.0 × 18.0 × 4.8 m
  * - C  (Loop 4-5): 36.0 × 27.0 × 5.4 m
  */
-export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0'): BuiltZoneResult {
+export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F0', quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const dimsByScale: Record<ScalePreset, [number, number, number]> = {
     F0: [12.0, 9.0, 4.2],
@@ -870,6 +927,8 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
   // Reception counter south-center (stone top, frosted acrylic screen, phone, blank ledger)
   const deskW = Math.min(6.2, 3.4 + (w - 12.0) * 0.11);
   const counter = new THREE.Group();
+  counter.userData.isSolidObstacle = true;
+  counter.userData.colliderHalfSize = [deskW / 2, 0.48];
   counter.position.set(-w * 0.067, 0, d * 0.178);
   const deskBody = new THREE.Mesh(new THREE.BoxGeometry(deskW, 1.05, 0.85), mats.concrete);
   deskBody.position.y = 0.525;
@@ -892,6 +951,8 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
     new THREE.BoxGeometry(1.45, 2.35, 0.28),
     new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.28, metalness: 0.22 }),
   );
+  stele.userData.isSolidObstacle = true;
+  stele.userData.colliderHalfSize = [0.74, 0.16];
   stele.position.set(0.2, 1.18, -d / 2 + 0.35);
   stele.castShadow = true;
   const bouquet = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 7), mats.leatherOld);
@@ -914,6 +975,8 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
   const turnstileCount = scalePreset === 'F0' ? 1 : scalePreset === 'A' ? 2 : 3;
   for (let t = 0; t < turnstileCount; t++) {
     const turnstile = new THREE.Group();
+    turnstile.userData.isSolidObstacle = true;
+    turnstile.userData.colliderHalfSize = [0.22, 0.3];
     const tz = gateZ + 1.2 + (t - (turnstileCount - 1) / 2) * 1.35;
     turnstile.position.set(w / 2 - 2.8, 0, tz);
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, 0.85), mats.rustedMetal);
@@ -946,6 +1009,14 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
   elev.add(elevVoid, leafL, leafR);
   group.add(elev);
 
+  // R13-C: one supply cart parked along the south-west blank wall, clear of the
+  // entry route, the reception counter and the welded gate.
+  const z04Cart = createSupplyCart(mats);
+  z04Cart.name = 'z04_supply_cart_01';
+  z04Cart.position.set(-w / 2 + 0.75, 0, d * 0.34);
+  z04Cart.rotation.y = Math.PI / 2;
+  group.add(z04Cart);
+
   // Open-plan structural concrete columns ONLY in larger B/C halls (never partitioning into rooms!)
   if (scalePreset === 'B' || scalePreset === 'C') {
     const colXs = scalePreset === 'C' ? [-w * 0.3, 0, w * 0.3] : [-w * 0.26, w * 0.26];
@@ -955,6 +1026,8 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
         // Keep central counter & north stele sightlines completely clear
         if (Math.abs(cx) < 1.5 && cz > 0) continue;
         const col = new THREE.Mesh(new THREE.BoxGeometry(0.58, h, 0.58), mats.concrete);
+        col.userData.isSolidObstacle = true;
+        col.userData.colliderHalfSize = [0.3, 0.3];
         col.position.set(cx, h / 2, cz);
         col.castShadow = true;
         col.receiveShadow = true;
@@ -969,6 +1042,8 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
     for (let b = 0; b < benchCount; b++) {
       const bx = -w * 0.32 + (b / Math.max(1, benchCount - 1)) * (w * 0.64);
       const bench = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.45, 0.52), mats.woodWorn);
+      bench.userData.isSolidObstacle = true;
+      bench.userData.colliderHalfSize = [0.93, 0.26];
       bench.position.set(bx, 0.225, d / 2 - 0.52);
       group.add(bench);
     }
@@ -1014,9 +1089,9 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
     { minX: -w / 2 + 0.8, maxX: w / 2 - 0.8, minZ: -d / 2 + 0.7, maxZ: d / 2 - 0.7 },
     404,
     {
-      papers: Math.round(38 * Math.min(2.6, scaleFactor)),
-      rubble: Math.round(34 * Math.min(2.6, scaleFactor)),
-      scuffs: Math.round(32 * Math.min(2.6, scaleFactor)),
+      papers: scaleInstancedClutterCount(Math.round(38 * Math.min(2.6, scaleFactor)), quality),
+      rubble: scaleInstancedClutterCount(Math.round(34 * Math.min(2.6, scaleFactor)), quality),
+      scuffs: scaleInstancedClutterCount(Math.round(32 * Math.min(2.6, scaleFactor)), quality),
     },
   );
 
@@ -1061,11 +1136,11 @@ export function buildZ04(mats: LabMaterialLibrary, scalePreset: ScalePreset = 'F
   };
 }
 
-/** Z05: B0 Welcome Corridor / Lamp Gallery (22 x 2.0 x 3.0m) */
-export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z05: B0 Welcome Corridor / Lamp Gallery (22 x 2.5 x 3.0m) */
+export function buildZ05(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const len = 22.0;
-  const w = 2.0;
+  const w = 2.5;
   const h = 3.0;
 
   group.add(
@@ -1097,7 +1172,9 @@ export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
   // 2 specimen vitrines with yellowed specimen jars
   for (const vx of [-3.2, 3.2]) {
     const vit = new THREE.Group();
-    vit.position.set(vx, 0, w / 2 - 0.26);
+    vit.userData.isSolidObstacle = true;
+    vit.userData.colliderHalfSize = [0.72, 0.26];
+    vit.position.set(vx, 0, w / 2 - 0.28);
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.45), mats.darkMetal);
     plinth.position.y = 0.45;
     const glass = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.95, 0.42), mats.glassJar);
@@ -1108,6 +1185,13 @@ export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
       jar.position.set(j * 0.36, 1.12, 0);
       vit.add(jar);
     }
+    // R13-C: a single shared specimen jar as a horror hint inside the first vitrine.
+    if (vx === -3.2) {
+      const z05Jar = createSpecimenJar(mats, 51);
+      z05Jar.name = 'z05_specimen_jar_01';
+      z05Jar.position.set(0.36, 0.9, 0);
+      vit.add(z05Jar);
+    }
     group.add(vit);
   }
 
@@ -1117,15 +1201,12 @@ export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
   welded.position.set(len / 2 - 0.05, 0, 0);
   group.add(welded);
 
-  for (const [cx, cz] of [
-    [9.8, 0.45],
-    [9.4, -0.42],
-  ]) {
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.44), mats.woodWorn);
-    crate.position.set(cx, 0.19, cz);
-    crate.rotation.y = cx * 0.4;
-    group.add(crate);
-  }
+  // R13-C: shared staggered crate stack replaces the two bare inline crates.
+  const z05Crates = createCrateStack(mats, 52, 2);
+  z05Crates.name = 'z05_crate_stack_01';
+  z05Crates.position.set(9.6, 0, 0.1);
+  z05Crates.rotation.y = 0.2;
+  group.add(z05Crates);
 
   // 6 pendant lamps: first 5 dead, ONLY last burning warm white
   for (let i = 0; i < 6; i++) {
@@ -1144,10 +1225,10 @@ export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
     group.add(cord, shade, bulb);
   }
 
-  addInstancedZoneClutter(group, mats, { minX: -10.2, maxX: 10.2, minZ: -0.78, maxZ: 0.78 }, 505, {
-    papers: 34,
-    rubble: 32,
-    scuffs: 30,
+  addInstancedZoneClutter(group, mats, { minX: -10.2, maxX: 10.2, minZ: -1.0, maxZ: 1.0 }, 505, {
+    papers: scaleInstancedClutterCount(34, quality),
+    rubble: scaleInstancedClutterCount(32, quality),
+    scuffs: scaleInstancedClutterCount(30, quality),
   });
 
   // Single warm white pendant light at far end
@@ -1173,12 +1254,12 @@ export function buildZ05(mats: LabMaterialLibrary): BuiltZoneResult {
   };
 }
 
-/** Z06: Maintenance Shaft behind B1 wall gap (1.1 x 6.0 x 2.4m + 4m ladder shaft) */
-export function buildZ06(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z06: Maintenance Shaft behind B1 wall gap (6.0 x 1.45 x 2.7m + 4m ladder shaft) */
+export function buildZ06(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const len = 6.0;
-  const w = 1.25;
-  const h = 2.4;
+  const w = 1.45;
+  const h = 2.7;
 
   group.add(
     buildRoomShell({
@@ -1208,6 +1289,21 @@ export function buildZ06(mats: LabMaterialLibrary): BuiltZoneResult {
     coil.position.set(cx, 1.32, w / 2 - 0.06);
     group.add(coil);
   });
+
+  // R12 shared fixtures: red handwheel on the lagged steam pipe, overhead cable
+  // tray, and a frost/icicle cluster beside the insulation run. All are wall or
+  // ceiling mounted so the narrow repair passage stays walkable.
+  const shaftWheel = createValveHandwheel(mats);
+  shaftWheel.position.set(-1.2, 1.45, -w / 2 + 0.22);
+  group.add(shaftWheel);
+
+  const shaftTray = createCableTray(mats, 4.4);
+  shaftTray.position.set(0.2, h - 0.18, 0.08);
+  group.add(shaftTray);
+
+  const shaftFrost = createIcicleCluster(mats, 5, 0.8);
+  shaftFrost.position.set(1.5, h - 0.14, -w / 2 + 0.34);
+  group.add(shaftFrost);
 
   // Far east vertical ladder descending into dark 4m shaft (offset cleanly to north side of east doorway)
   const shaftWell = new THREE.Mesh(
@@ -1241,9 +1337,9 @@ export function buildZ06(mats: LabMaterialLibrary): BuiltZoneResult {
   group.add(cage);
 
   addInstancedZoneClutter(group, mats, { minX: -2.6, maxX: 1.8, minZ: -0.45, maxZ: 0.45 }, 606, {
-    papers: 10,
-    rubble: 65,
-    scuffs: 20,
+    papers: scaleInstancedClutterCount(10, quality),
+    rubble: scaleInstancedClutterCount(65, quality),
+    scuffs: scaleInstancedClutterCount(20, quality),
     tint: 0x5c4738,
   });
 

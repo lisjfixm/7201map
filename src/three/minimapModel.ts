@@ -84,18 +84,22 @@ export function computeMinimapProjection(
   viewSize = 168,
   padding = 22,
 ): MinimapProjection {
-  const safeW = Math.max(1, roomWidth);
-  const safeD = Math.max(1, roomDepth);
-  const inner = Math.max(32, viewSize - padding * 2);
+  const finitePositive = (value: number, fallback: number): number =>
+    Number.isFinite(value) && value > 0 ? value : fallback;
+  const safeW = finitePositive(roomWidth, 1);
+  const safeD = finitePositive(roomDepth, 1);
+  const safeView = finitePositive(viewSize, 168);
+  const safePad = Math.max(0, Math.min(safeView / 2, finitePositive(padding, 22)));
+  const inner = Math.max(32, safeView - safePad * 2);
   const scale = Math.min(inner / safeW, inner / safeD);
   const roomRectW = safeW * scale;
   const roomRectH = safeD * scale;
-  const originX = viewSize * 0.5;
-  const originY = viewSize * 0.5;
+  const originX = safeView * 0.5;
+  const originY = safeView * 0.5;
 
   return {
-    viewSize,
-    padding,
+    viewSize: safeView,
+    padding: safePad,
     scale,
     originX,
     originY,
@@ -115,8 +119,10 @@ export function projectWorldToMinimap(
   z: number,
   proj: MinimapProjection,
 ): { svgX: number; svgY: number } {
-  const rawX = proj.originX + x * proj.scale;
-  const rawY = proj.originY + z * proj.scale;
+  const safeX = Number.isFinite(x) ? x : 0;
+  const safeZ = Number.isFinite(z) ? z : 0;
+  const rawX = proj.originX + safeX * proj.scale;
+  const rawY = proj.originY + safeZ * proj.scale;
   return {
     svgX: Math.max(6, Math.min(proj.viewSize - 6, rawX)),
     svgY: Math.max(6, Math.min(proj.viewSize - 6, rawY)),
@@ -128,6 +134,7 @@ export function projectWorldToMinimap(
  * into clockwise SVG rotation degrees where 0° points straight up (North).
  */
 export function computePlayerHeadingDeg(yaw: number): number {
-  const deg = (-yaw * 180) / Math.PI;
+  const safeYaw = Number.isFinite(yaw) ? yaw : 0;
+  const deg = (-safeYaw * 180) / Math.PI;
   return ((deg % 360) + 360) % 360;
 }

@@ -5,20 +5,41 @@ import {
   addInstancedZoneClutter,
   buildRoomShell,
   createArchiveCabinet,
+  createCableBundle,
+  createCableSpool,
+  createCableTray,
   createConsoleDesk,
+  createCrateStack,
   createDoorAssembly,
   createFireExtinguisher,
   createFloatingDust,
+  createHookRail,
   createHidingLocker,
-  createInsulatedPipe,
+  createJunctionBox,
   createReelToReel,
+  createSupplyCart,
   createT8Fixture,
+  createVentGrille,
   createWallEyeball,
+  createWallShelf,
 } from '../props';
 import type { BuiltZoneResult } from './types';
+import { createCreature } from '../creatures';
+import {
+  createDripStreak,
+  createDustCloth,
+  createGlasswareCluster,
+  createPaperStack,
+  createWallCrack,
+} from '../detailDressing';
+import { getQualityProfile, scaleInstancedClutterCount, type QualityPreset } from '../qualityConfig';
 
 /** Z07: B2 Archive Main Hall (16 x 14 x 4.0m) — Ear Level */
-export function buildZ07(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ07(
+  mats: LabMaterialLibrary,
+  quality: QualityPreset = 'high',
+  reducedMotion?: boolean,
+): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 16.0;
   const d = 14.0;
@@ -110,6 +131,14 @@ export function buildZ07(mats: LabMaterialLibrary): BuiltZoneResult {
   ext.position.set(7.4, 0, -1.6);
   group.add(ext);
 
+  // R13-C: one supply cart tucked at the south-east edge, clear of the cabinet
+  // aisles, the keypad console and the muwen standing position.
+  const z07Cart = createSupplyCart(mats);
+  z07Cart.name = 'z07_supply_cart_01';
+  z07Cart.position.set(6.6, 0, 5.4);
+  z07Cart.rotation.y = Math.PI / 2;
+  group.add(z07Cart);
+
   let flickerMat: THREE.MeshStandardMaterial | null = null;
   for (let row = 0; row < 2; row++) {
     for (let i = 0; i < 4; i++) {
@@ -123,13 +152,36 @@ export function buildZ07(mats: LabMaterialLibrary): BuiltZoneResult {
   }
 
   addInstancedZoneClutter(group, mats, { minX: -7.0, maxX: 6.8, minZ: -6.0, maxZ: 6.0 }, 707, {
-    papers: 75,
-    rubble: 36,
-    scuffs: 32,
+    papers: scaleInstancedClutterCount(75, quality),
+    rubble: scaleInstancedClutterCount(36, quality),
+    scuffs: scaleInstancedClutterCount(32, quality),
   });
 
   const dust = createFloatingDust(mats, { minX: -7, maxX: 7, minY: 0.4, maxY: 3.4, minZ: -6, maxZ: 6 }, 120, 7071);
   group.add(dust);
+
+  // Z07 aberrant: Muwen (ear) looms in the west rear shadow corner, clear of the central aisle and keypad.
+  const muwen = createCreature('muwen', mats, { quality, reducedMotion });
+  muwen.group.position.set(-6.9, 0, -5.5);
+  muwen.group.rotation.y = Math.PI / 2 - 0.35;
+  group.add(muwen.group);
+
+  // Sparse cheap dressing, tier-gated by quality: kept along walls / rear corners,
+  // off the central aisle, doorways and the muwen standing position.
+  const z07Tier = getQualityProfile(quality).detailTier;
+  const z07Crack = createWallCrack(mats, 7081);
+  z07Crack.position.set(-3.6, 0.42, -d / 2 + 0.012);
+  group.add(z07Crack);
+  if (z07Tier >= 2) {
+    const z07Papers = createPaperStack(mats, 7082);
+    z07Papers.position.set(-7.3, 0, -2.6);
+    group.add(z07Papers);
+  }
+  if (z07Tier >= 3) {
+    const z07Cloth = createDustCloth(mats, 7083);
+    z07Cloth.position.set(6.0, 0, 5.4);
+    group.add(z07Cloth);
+  }
 
   // Lighting
   const mainTubeL = new THREE.PointLight(0xcbe2ed, 6.4, 14, 1.45);
@@ -148,24 +200,28 @@ export function buildZ07(mats: LabMaterialLibrary): BuiltZoneResult {
     group,
     backgroundColor: 0x0b0c0d,
     fogColor: 0x0f1112,
-    baseFogDensity: 0.055,
+    baseFogDensity: 0.050,
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.35,
     pickables: [],
-    animate: (elapsed) => {
+    creatureTargets: [
+      { id: 'creature-muwen', zoneId: 'Z07', label: '耳穆聞', group: muwen.group },
+    ],
+    animate: (elapsed, delta) => {
       const f = Math.sin(elapsed * 22) * Math.cos(elapsed * 6.5) > -0.4;
       flickL.intensity = f ? 4.2 : 0.4;
       if (flickerMat) flickerMat.emissiveIntensity = f ? 2.1 : 0.1;
+      muwen.tick(elapsed, delta);
     },
   };
 }
 
-/** Z08: B2 Narrow Aisle Between Cabinets & Hiding Locker (1.2 x 8.0 x 2.5m) */
-export function buildZ08(mats: LabMaterialLibrary): BuiltZoneResult {
+/** Z08: B2 Narrow Aisle Between Cabinets & Hiding Locker (2.6 x 8.4 x 2.7m) */
+export function buildZ08(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 2.6;
   const len = 8.4;
-  const h = 2.5;
+  const h = 2.7;
 
   group.add(
     buildRoomShell({
@@ -235,10 +291,17 @@ export function buildZ08(mats: LabMaterialLibrary): BuiltZoneResult {
   deadT8.group.position.set(0, h - 0.06, -0.5);
   group.add(deadT8.group);
 
+  // R12 overhead cable tray running the aisle length; kept high so it never
+  // blocks the cabinet-to-cabinet walkway (archive cabinets stay the hero set).
+  const aisleTray = createCableTray(mats, 5.0);
+  aisleTray.rotation.y = Math.PI / 2;
+  aisleTray.position.set(0, h - 0.16, 0.4);
+  group.add(aisleTray);
+
   addInstancedZoneClutter(group, mats, { minX: -0.52, maxX: 0.52, minZ: -3.8, maxZ: 3.6 }, 808, {
-    papers: 68,
-    rubble: 28,
-    scuffs: 22,
+    papers: scaleInstancedClutterCount(68, quality),
+    rubble: scaleInstancedClutterCount(28, quality),
+    scuffs: scaleInstancedClutterCount(22, quality),
   });
 
   // Only a sliver of cool white from far end + subtle ambient
@@ -264,7 +327,7 @@ export function buildZ08(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z09: B2 Listening Room (6 x 5 x 2.8m) — 8 spinning reel-to-reel machines, split green/warm light */
-export function buildZ09(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ09(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 6.0;
   const d = 5.0;
@@ -286,6 +349,8 @@ export function buildZ09(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // North wall console + 8 reel-to-reel tape machines (2 rows x 4 columns)
   const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.78, 0.75), mats.darkMetal);
+  consoleBase.userData.isSolidObstacle = true;
+  consoleBase.userData.colliderHalfSize = [2.6, 0.4];
   consoleBase.position.set(0, 0.39, -d / 2 + 0.45);
   consoleBase.castShadow = true;
   group.add(consoleBase);
@@ -342,10 +407,52 @@ export function buildZ09(mats: LabMaterialLibrary): BuiltZoneResult {
     group.add(stand, mic);
   }
 
+  // R14: headphone-rack silhouette hook rail on the east wall beside the console,
+  // and a short cable bundle along the console rear raceway. No headphone models
+  // are added; reels, oscilloscope, mic stands, window and the reel spin loop keep
+  // their existing setup untouched.
+  const z09Rail = createHookRail(mats, 1.0);
+  z09Rail.name = 'z09_hook_rail_01';
+  z09Rail.rotation.y = -Math.PI / 2;
+  z09Rail.position.set(w / 2 - 0.02, 1.6, -1.4);
+  group.add(z09Rail);
+
+  const z09Bundle = createCableBundle(mats, 1.6);
+  z09Bundle.name = 'z09_cable_bundle_01';
+  z09Bundle.position.set(0, h - 0.22, -d / 2 + 0.12);
+  group.add(z09Bundle);
+
+  // R15 fixed-scale fill: west-wall junction box, a second console-side cable
+  // run along the west desk, a two-case equipment stack in the free SE corner
+  // and a narrow east-wall shelf. Reels, oscilloscope, mic stands, observation
+  // window and the reel spin animation keep their existing setup.
+  const z09Junction = createJunctionBox(mats, 911);
+  z09Junction.name = 'z09_junction_box_01';
+  z09Junction.rotation.y = Math.PI / 2;
+  z09Junction.position.set(-w / 2 + 0.07, 1.55, 1.45);
+  group.add(z09Junction);
+
+  const z09Bundle2 = createCableBundle(mats, 1.6);
+  z09Bundle2.name = 'z09_cable_bundle_02';
+  z09Bundle2.rotation.y = Math.PI / 2;
+  z09Bundle2.position.set(-w / 2 + 0.1, 1.18, 0.1);
+  group.add(z09Bundle2);
+
+  const z09CaseStack = createCrateStack(mats, 912, 2);
+  z09CaseStack.name = 'z09_crate_stack_01';
+  z09CaseStack.position.set(2.35, 0, 1.75);
+  group.add(z09CaseStack);
+
+  const z09Shelf = createWallShelf(mats, 913, 1.0);
+  z09Shelf.name = 'z09_wall_shelf_01';
+  z09Shelf.rotation.y = -Math.PI / 2;
+  z09Shelf.position.set(w / 2 - 0.03, 1.72, 1.55);
+  group.add(z09Shelf);
+
   addInstancedZoneClutter(group, mats, { minX: -2.2, maxX: 2.4, minZ: -1.6, maxZ: 1.8 }, 909, {
-    papers: 42,
-    rubble: 24,
-    scuffs: 24,
+    papers: scaleInstancedClutterCount(42, quality),
+    rubble: scaleInstancedClutterCount(24, quality),
+    scuffs: scaleInstancedClutterCount(24, quality),
   });
 
   // Split lighting: Green instrument monitor glow + warm desk lamp cutting room in half
@@ -375,7 +482,7 @@ export function buildZ09(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z10: B2→B3 Cage Freight Lift & Shaft (2.4 x 2.0m car + deep shaft) */
-export function buildZ10(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ10(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 4.6;
   const d = 8.4;
@@ -465,10 +572,44 @@ export function buildZ10(mats: LabMaterialLibrary): BuiltZoneResult {
   toolbox.rotation.y = -0.35;
   group.add(ext, toolbox);
 
+  // R13-C: overhead cable tray along the shaft depth, kept high off the car
+  // travel envelope; one cable spool in an apron corner, clear of the car gate.
+  const z10Tray = createCableTray(mats, 6.4);
+  z10Tray.name = 'z10_cable_tray_01';
+  z10Tray.rotation.y = Math.PI / 2;
+  z10Tray.position.set(-1.55, h - 0.18, -0.4);
+  group.add(z10Tray);
+
+  const z10Spool = createCableSpool(mats, 31);
+  z10Spool.name = 'z10_cable_spool_01';
+  z10Spool.position.set(1.5, 0, 2.9);
+  z10Spool.rotation.y = 0.35;
+  group.add(z10Spool);
+
+  // R15 fixed-scale fill: west-wall shaft cable run, east-wall landing junction
+  // box and a low case stack in the free SW landing corner. The car envelope,
+  // guide rails, ropes, grille gate and landing extinguisher stay clear.
+  const z10Bundle = createCableBundle(mats, 3.0);
+  z10Bundle.name = 'z10_cable_bundle_01';
+  z10Bundle.rotation.y = Math.PI / 2;
+  z10Bundle.position.set(-w / 2 + 0.08, 2.5, 0.4);
+  group.add(z10Bundle);
+
+  const z10Junction = createJunctionBox(mats, 1011);
+  z10Junction.name = 'z10_junction_box_01';
+  z10Junction.rotation.y = -Math.PI / 2;
+  z10Junction.position.set(w / 2 - 0.07, 1.5, 2.2);
+  group.add(z10Junction);
+
+  const z10CaseStack = createCrateStack(mats, 1012, 2);
+  z10CaseStack.name = 'z10_crate_stack_01';
+  z10CaseStack.position.set(-1.72, 0, 3.1);
+  group.add(z10CaseStack);
+
   addInstancedZoneClutter(group, mats, { minX: -2.0, maxX: 2.0, minZ: 0.4, maxZ: 3.6 }, 1010, {
-    papers: 24,
-    rubble: 48,
-    scuffs: 28,
+    papers: scaleInstancedClutterCount(24, quality),
+    rubble: scaleInstancedClutterCount(48, quality),
+    scuffs: scaleInstancedClutterCount(28, quality),
   });
 
   const carWarm = new THREE.PointLight(0xffb84d, 6.2, 9.5, 1.5);
@@ -494,7 +635,11 @@ export function buildZ10(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z11: B3 Surveillance Corridor (30 x 3.0 x 3.4m) — 8 Giant Wall Eyeballs sweeping 45° blue-white cones */
-export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ11(
+  mats: LabMaterialLibrary,
+  quality: QualityPreset = 'high',
+  reducedMotion?: boolean,
+): BuiltZoneResult {
   const group = new THREE.Group();
   const len = 30.0;
   const w = 3.0;
@@ -571,6 +716,13 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
   tray.position.set(0, h - 0.24, 0);
   group.add(tray);
 
+  // R13-C: routed overhead cable tray along the corridor axis; eyeballs, cones
+  // and the existing glassware cluster are untouched.
+  const z11Tray = createCableTray(mats, len - 1.0);
+  z11Tray.name = 'z11_cable_tray_01';
+  z11Tray.position.set(0, h - 0.18, 0.55);
+  group.add(z11Tray);
+
   for (let i = 0; i < 4; i++) {
     const lit = i === 0 || i === 2;
     const t8 = createT8Fixture(mats, lit, 0xaad4f5);
@@ -579,9 +731,9 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
   }
 
   addInstancedZoneClutter(group, mats, { minX: -14.0, maxX: 14.0, minZ: -1.25, maxZ: 1.25 }, 1111, {
-    papers: 26,
-    rubble: 64,
-    scuffs: 38,
+    papers: scaleInstancedClutterCount(26, quality),
+    rubble: scaleInstancedClutterCount(64, quality),
+    scuffs: scaleInstancedClutterCount(38, quality),
     tint: 0x52616e,
   });
 
@@ -589,6 +741,29 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
     color: 0xc9e4fa,
   });
   group.add(dust);
+
+  // Z11 aberrant: Gongzhan (eye) stands in the south-wall dark alcove, off the red center line.
+  const gongzhan = createCreature('gongzhan', mats, { quality, reducedMotion });
+  gongzhan.group.position.set(-8.0, 0, 1.12);
+  gongzhan.group.rotation.y = Math.PI + 0.18;
+  group.add(gongzhan.group);
+
+  // Sparse cheap dressing, tier-gated by quality: kept to the north wall / west
+  // end, off the red center line, the side door, eyeballs and the gongzhan alcove.
+  const z11Tier = getQualityProfile(quality).detailTier;
+  const z11Streak = createDripStreak(mats, 1131);
+  z11Streak.position.set(-6.5, 1.5, -w / 2 + 0.012);
+  group.add(z11Streak);
+  if (z11Tier >= 2) {
+    const z11Cloth = createDustCloth(mats, 1132);
+    z11Cloth.position.set(-12.5, 0, -0.6);
+    group.add(z11Cloth);
+  }
+  if (z11Tier >= 3) {
+    const z11Glass = createGlasswareCluster(mats, 1133);
+    z11Glass.position.set(-13.6, 0, 0.7);
+    group.add(z11Glass);
+  }
 
   // Cool sweeping point lights along corridor
   const blueLights: THREE.PointLight[] = [];
@@ -609,7 +784,10 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
     ambientColor: 0x1a1a22,
     ambientIntensity: 0.34,
     pickables: [],
-    animate: (elapsed) => {
+    creatureTargets: [
+      { id: 'creature-gongzhan', zoneId: 'Z11', label: '眼龔瞻', group: gongzhan.group },
+    ],
+    animate: (elapsed, delta) => {
       // ±20 degree periodic eye sweep (~0.35 rad)
       eyeballs.forEach(({ eyeBall, phase }) => {
         eyeBall.rotation.y = Math.sin(elapsed * 1.45 + phase) * 0.35;
@@ -618,12 +796,13 @@ export function buildZ11(mats: LabMaterialLibrary): BuiltZoneResult {
       blueLights.forEach((pl, i) => {
         pl.position.z = Math.sin(elapsed * 1.45 + i * 1.2) * 0.85;
       });
+      gongzhan.tick(elapsed, delta);
     },
   };
 }
 
 /** Z12: B3 Dark Alcove off Corridor (2.0 x 2.0 x 2.6m) with 30cm hard-edge blue-white band */
-export function buildZ12(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ12(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 2.0;
   const d = 2.0;
@@ -714,10 +893,26 @@ export function buildZ12(mats: LabMaterialLibrary): BuiltZoneResult {
   band.position.set(0, 0.015, -0.82);
   group.add(band);
 
+  // R15 fixed-scale fill: atmosphere decals only — a back-wall crack and a low
+  // west-wall drip streak. The alcove keeps its blackout; no identifiable
+  // furniture or floor-standing piece is added.
+  const z12Crack = createWallCrack(mats, 1221);
+  z12Crack.name = 'z12_wall_crack_01';
+  z12Crack.userData.mountOrigin = 'wall-face';
+  z12Crack.position.set(-0.35, 0.62, d / 2 - 0.012);
+  group.add(z12Crack);
+
+  const z12Streak = createDripStreak(mats, 1222);
+  z12Streak.name = 'z12_drip_streak_01';
+  z12Streak.userData.mountOrigin = 'wall-face';
+  z12Streak.rotation.y = Math.PI / 2;
+  z12Streak.position.set(-w / 2 + 0.012, 1.35, 0.3);
+  group.add(z12Streak);
+
   addInstancedZoneClutter(group, mats, { minX: -0.85, maxX: 0.85, minZ: -0.9, maxZ: 0.85 }, 1212, {
-    papers: 14,
-    rubble: 52,
-    scuffs: 22,
+    papers: scaleInstancedClutterCount(14, quality),
+    rubble: scaleInstancedClutterCount(52, quality),
+    scuffs: scaleInstancedClutterCount(22, quality),
   });
 
   // Sweeping corridor spotlight outside alcove
@@ -744,7 +939,7 @@ export function buildZ12(mats: LabMaterialLibrary): BuiltZoneResult {
 }
 
 /** Z13: B3 Monitoring Centre (8 x 6 x 3.0m) — 4x3 CRT monitor wall, sticky notes wall, hollowed lens easter egg */
-export function buildZ13(mats: LabMaterialLibrary): BuiltZoneResult {
+export function buildZ13(mats: LabMaterialLibrary, quality: QualityPreset = 'high'): BuiltZoneResult {
   const group = new THREE.Group();
   const w = 8.0;
   const d = 6.0;
@@ -789,12 +984,16 @@ export function buildZ13(mats: LabMaterialLibrary): BuiltZoneResult {
 
   // Long operator console + 3 office chairs + stacked tapes + coffee cups
   const consoleDesk = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.76, 4.4), mats.darkMetal);
+  consoleDesk.userData.isSolidObstacle = true;
+  consoleDesk.userData.colliderHalfSize = [0.48, 2.2];
   consoleDesk.position.set(-2.35, 0.38, 0);
   consoleDesk.castShadow = true;
   group.add(consoleDesk);
 
   for (let i = 0; i < 3; i++) {
     const chair = new THREE.Group();
+    chair.userData.isSolidObstacle = true;
+    chair.userData.colliderHalfSize = [0.26, 0.26];
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.26, 0.42, 6), mats.darkMetal);
     base.position.y = 0.21;
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), mats.leatherOld);
@@ -822,10 +1021,49 @@ export function buildZ13(mats: LabMaterialLibrary): BuiltZoneResult {
   t2.group.position.set(-1.6, h - 0.08, 0);
   group.add(t1.group, t2.group);
 
+  // R13-C: overhead cable tray along the console row; a vent grille on the
+  // blank south acoustic wall. CRT count and configuration are unchanged.
+  const z13Tray = createCableTray(mats, 4.4);
+  z13Tray.name = 'z13_cable_tray_01';
+  z13Tray.position.set(-1.4, h - 0.18, 0);
+  group.add(z13Tray);
+
+  const z13Vent = createVentGrille(mats, 0.9, 0.45);
+  z13Vent.name = 'z13_vent_grille_01';
+  z13Vent.position.set(2.4, 2.1, d / 2 - 0.03);
+  z13Vent.rotation.y = Math.PI;
+  group.add(z13Vent);
+
+  // R15 fixed-scale fill: bundle under the north tray, east-wall junction box,
+  // a supply cart in the free NE quadrant and a narrow east-wall shelf. The
+  // 4x3 CRT wall, operator console, three chairs and static-glow loop are kept.
+  const z13Bundle = createCableBundle(mats, 3.6);
+  z13Bundle.name = 'z13_cable_bundle_01';
+  z13Bundle.position.set(-1.4, h - 0.32, 0);
+  group.add(z13Bundle);
+
+  const z13Junction = createJunctionBox(mats, 1311);
+  z13Junction.name = 'z13_junction_box_01';
+  z13Junction.rotation.y = -Math.PI / 2;
+  z13Junction.position.set(w / 2 - 0.07, 1.6, 1.6);
+  group.add(z13Junction);
+
+  const z13Cart = createSupplyCart(mats);
+  z13Cart.name = 'z13_supply_cart_01';
+  z13Cart.position.set(2.9, 0, -1.9);
+  z13Cart.rotation.y = Math.PI / 2;
+  group.add(z13Cart);
+
+  const z13Shelf = createWallShelf(mats, 1312, 1.0);
+  z13Shelf.name = 'z13_wall_shelf_01';
+  z13Shelf.rotation.y = -Math.PI / 2;
+  z13Shelf.position.set(w / 2 - 0.03, 1.95, -1.5);
+  group.add(z13Shelf);
+
   addInstancedZoneClutter(group, mats, { minX: -1.5, maxX: 3.4, minZ: -2.5, maxZ: 2.5 }, 1313, {
-    papers: 55,
-    rubble: 34,
-    scuffs: 30,
+    papers: scaleInstancedClutterCount(55, quality),
+    rubble: scaleInstancedClutterCount(34, quality),
+    scuffs: scaleInstancedClutterCount(30, quality),
   });
 
   // CRT blue-white glow sweeping console height

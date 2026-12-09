@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CLUE_DOCUMENTS, PUZZLE_ORDER } from '../data/puzzleData';
 import { MONOLOGUES } from '../data/monologue';
+import { INSPECTION_PROP_TOTAL } from '../data/propInspections';
+import { INSPECTION_CREATURE_TOTAL } from '../data/creatureInspections';
 import {
   getMainlineEnhancementState,
   type LabSaveState,
@@ -9,6 +11,7 @@ import type { SaveSlotEntry } from '../data/saveSlots';
 import { IconCheck, IconClose, IconDocument, IconKey } from './Icons';
 import { useDialogFocus } from './useDialogFocus';
 import { buildProgressRow } from './progress';
+import { describeSlotEntry, slotSummaryCaption } from './slotSummary';
 
 interface SaveProgressDrawerProps {
   open: boolean;
@@ -20,12 +23,6 @@ interface SaveProgressDrawerProps {
   onOverwriteSlot: (slotId: number) => void;
   onSaveNewSlot: () => void;
   onDeleteSlot: (slotId: number) => void;
-}
-
-function formatTime(ts: number): string {
-  if (!Number.isFinite(ts)) return '—';
-  const d = new Date(ts);
-  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
@@ -41,6 +38,36 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
 }) => {
   const { rootRef } = useDialogFocus<HTMLDivElement>({ open, onClose });
 
+  // Two-stage inline confirm: first click arms the destructive/overwrite action,
+  // second click within the armed window commits it; auto-disarms after 3s.
+  const [confirm, setConfirm] = useState<{ kind: 'overwrite' | 'delete'; slotId: number } | null>(null);
+  const confirmTimer = useRef<number | null>(null);
+
+  const clearConfirm = () => {
+    if (confirmTimer.current !== null) {
+      window.clearTimeout(confirmTimer.current);
+      confirmTimer.current = null;
+    }
+    setConfirm(null);
+  };
+
+  useEffect(() => {
+    if (!open) clearConfirm();
+    return () => clearConfirm();
+  }, [open]);
+
+  const armOrCommit = (kind: 'overwrite' | 'delete', slotId: number) => {
+    if (confirm && confirm.kind === kind && confirm.slotId === slotId) {
+      clearConfirm();
+      if (kind === 'overwrite') onOverwriteSlot(slotId);
+      else onDeleteSlot(slotId);
+      return;
+    }
+    clearConfirm();
+    setConfirm({ kind, slotId });
+    confirmTimer.current = window.setTimeout(() => setConfirm(null), 3000);
+  };
+
   if (!open) return null;
 
   const puzzleTotal = PUZZLE_ORDER.length;
@@ -52,6 +79,8 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
     buildProgressRow('主線謎題', saveState.puzzlesSolved.length, puzzleTotal),
     buildProgressRow('線索卷宗', saveState.filesCollected.length, clueTotal),
     buildProgressRow('內白獨白', saveState.heardMonologues.length, monologueTotal),
+    buildProgressRow('陳設檢視', saveState.inspectedPropIds?.length ?? 0, INSPECTION_PROP_TOTAL),
+    buildProgressRow('怪物觀察', saveState.inspectedCreatureIds?.length ?? 0, INSPECTION_CREATURE_TOTAL),
   ];
 
   const endingFlags = [
@@ -157,7 +186,10 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
               </div>
               <button
                 type="button"
-                onClick={onSaveNewSlot}
+                onClick={() => {
+                  clearConfirm();
+                  onSaveNewSlot();
+                }}
                 className="flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[#1e342d] hover:bg-[#27443b] text-[11px] text-[#d9f2e8] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <IconDocument className="w-3.5 h-3.5" />
@@ -171,7 +203,13 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
               </div>
             ) : (
               <ul className="space-y-2">
-                {slots.map((slot) => (
+                {slots.map((slot) => {
+                  const summary = describeSlotEntry(slot, {
+                    puzzlesTotal: puzzleTotal,
+                    cluesTotal: clueTotal,
+                  });
+                  const caption = slotSummaryCaption(summary, saveState.gameLang);
+                  return (
                   <li
                     key={slot.slotId}
                     className="rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-2.5"
@@ -183,37 +221,58 @@ export const SaveProgressDrawer: React.FC<SaveProgressDrawerProps> = ({
                           <span className="text-xs text-[#eceef0] truncate">{slot.label}</span>
                         </div>
                         <div className="mt-0.5 text-[11px] font-mono-tabular text-[#8a939e]">
-                          {formatTime(slot.updatedAt)} · 謎題 {slot.state.puzzlesSolved.length}/
-                          {puzzleTotal} · 卷宗 {slot.state.filesCollected.length}/{clueTotal}
+                          {caption}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onLoadSlot(slot)}
+                          onClick={() => {
+                            clearConfirm();
+                            onLoadSlot(slot);
+                          }}
                           className="h-7 px-2.5 rounded-md bg-[#1e342d] hover:bg-[#27443b] text-[11px] text-[#d9f2e8] transition-colors cursor-pointer whitespace-nowrap"
                         >
                           載入
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onOverwriteSlot(slot.slotId)}
-                          className="h-7 px-2.5 rounded-md border border-white/[0.09] text-[11px] text-[#aeb4bc] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          覆蓋
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteSlot(slot.slotId)}
-                          aria-label={`刪除存檔槽 ${slot.label}`}
-                          className="h-7 px-2 rounded-md border border-[#6e3633]/50 text-[11px] text-[#f0cecc] hover:bg-[#2a1719] transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          刪除
-                        </button>
+                        {(() => {
+                          const armed = confirm?.kind === 'overwrite' && confirm.slotId === slot.slotId;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => armOrCommit('overwrite', slot.slotId)}
+                              className={`h-7 px-2.5 rounded-md text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                                armed
+                                  ? 'bg-[#6e3633] text-[#ffe7e5] hover:bg-[#854541]'
+                                  : 'border border-white/[0.09] text-[#aeb4bc] hover:text-white hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              {armed ? '確認覆蓋？' : '覆蓋'}
+                            </button>
+                          );
+                        })()}
+                        {(() => {
+                          const armed = confirm?.kind === 'delete' && confirm.slotId === slot.slotId;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => armOrCommit('delete', slot.slotId)}
+                              aria-label={armed ? `確認刪除存檔槽 ${slot.label}` : `刪除存檔槽 ${slot.label}`}
+                              className={`h-7 px-2 rounded-md border text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                                armed
+                                  ? 'border-[#a8453f] bg-[#3a1c1d] text-[#ffd9d6] hover:bg-[#4a2324]'
+                                  : 'border-[#6e3633]/50 text-[#f0cecc] hover:bg-[#2a1719]'
+                              }`}
+                            >
+                              {armed ? '確認刪除？' : '刪除'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </section>
