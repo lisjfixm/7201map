@@ -1,0 +1,1 @@
+function e(e,t,n){let r=e;for(;r;){for(let e of t)if(n(e)===r)return e;r=r.parent}return null}function t(t,n,r,i=2.8){if(t.length===0)return null;let a=Number.isFinite(i)&&i>0?i:2.8,o=t[0];return!Number.isFinite(o.distance)||o.distance<0||o.distance>a?null:e(o.object,n,r)}export{t as n,e as t};

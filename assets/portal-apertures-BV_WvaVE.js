@@ -1,0 +1,1 @@
+function e(e,t,n){if(n.length=0,!e)return n;for(let r of e)r.openProgress>.55&&t.has(r.id)&&n.push({id:r.id,side:r.side,targetZone:r.targetZone,wallPosition:r.wallPosition,normal:r.normal,width:r.width,floorY:r.floorY});return n}export{e as t};
